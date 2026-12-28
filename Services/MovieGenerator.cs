@@ -116,6 +116,7 @@ public sealed class MovieGenerator
         for (var i = 0; i < reviewCount; i++)
             reviews.Add(GenerateReview(core, i));
 
+        var query = $"locale={Uri.EscapeDataString(core.Locale.Code)}&seed={core.Seed}&index={core.Index}";
         return new MovieDto
         {
             Index = core.Index,
@@ -126,7 +127,9 @@ public sealed class MovieGenerator
             Kind = core.Kind,
             Seasons = core.Seasons,
             Likes = likes,
-            Reviews = reviews
+            Reviews = reviews,
+            FrameUrl = $"/api/frame?{query}",
+            TrailerUrl = $"/api/trailer?{query}"
         };
     }
 

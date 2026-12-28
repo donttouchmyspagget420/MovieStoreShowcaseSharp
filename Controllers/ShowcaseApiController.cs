@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using MovieStoreShowcaseSharp.Services;
+using MovieStoreShowcaseSharp.Services.Trailers;
 
 namespace MovieStoreShowcaseSharp.Controllers;
 
@@ -9,11 +10,13 @@ public sealed class ShowcaseApiController : ControllerBase
 {
     private readonly LocaleStore _locales;
     private readonly MovieGenerator _movies;
+    private readonly TrailerService _trailers;
 
-    public ShowcaseApiController(LocaleStore locales, MovieGenerator movies)
+    public ShowcaseApiController(LocaleStore locales, MovieGenerator movies, TrailerService trailers)
     {
         _locales = locales;
         _movies = movies;
+        _trailers = trailers;
     }
 
     [HttpGet("locales")]
@@ -42,6 +45,35 @@ public sealed class ShowcaseApiController : ControllerBase
             return NotFound();
 
         return Ok(_movies.GetPage(localeData, seed, page, ClampAverage(likes), ClampAverage(reviews)));
+    }
+
+    [HttpGet("frame")]
+    public async Task<IActionResult> GetFrame(
+        [FromQuery] string? locale,
+        [FromQuery] ulong seed = 0,
+        [FromQuery] int index = 1,
+        [FromQuery] double? t = null)
+    {
+        if (!_locales.TryGet(locale, out var localeData))
+            return NotFound();
+
+        var bytes = await _trailers.GetFrameJpegAsync(localeData, seed, Math.Max(1, index), t);
+        Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+        return File(bytes, "image/jpeg");
+    }
+
+    [HttpGet("trailer")]
+    public async Task<IActionResult> GetTrailer(
+        [FromQuery] string? locale,
+        [FromQuery] ulong seed = 0,
+        [FromQuery] int index = 1)
+    {
+        if (!_locales.TryGet(locale, out var localeData))
+            return NotFound();
+
+        var path = await _trailers.GetTrailerPathAsync(localeData, seed, Math.Max(1, index));
+        Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+        return PhysicalFile(path, "video/mp4", enableRangeProcessing: true);
     }
 
     private static double ClampAverage(double value) => double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 10);

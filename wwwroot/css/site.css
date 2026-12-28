@@ -144,6 +144,42 @@ tbody tr.data-row:hover {
   margin-top: 10px;
 }
 
+.stage {
+  max-width: 480px;
+  margin-bottom: 8px;
+}
+
+.card .stage {
+  max-width: none;
+}
+
+.stage .frame,
+.stage video {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #000;
+}
+
+.stage .frame {
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+.stage .play {
+  margin-top: 4px;
+}
+
+.trailer-status {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #666;
+}
+
+.trailer-status.error {
+  color: #c00;
+}
+
 .gallery-sentinel {
   height: 24px;
 }

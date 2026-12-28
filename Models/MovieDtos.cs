@@ -18,6 +18,8 @@ public sealed class MovieDto
     public List<SeasonDto>? Seasons { get; set; }
     public int Likes { get; set; }
     public List<ReviewDto> Reviews { get; set; } = new();
+    public string FrameUrl { get; set; } = "";
+    public string TrailerUrl { get; set; } = "";
 }
 
 public sealed record SeasonDto(int Number, int Year, int Episodes);

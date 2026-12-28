@@ -1,10 +1,12 @@
 using MovieStoreShowcaseSharp.Services;
+using MovieStoreShowcaseSharp.Services.Trailers;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllersWithViews();
 builder.Services.AddSingleton<LocaleStore>();
 builder.Services.AddSingleton<MovieGenerator>();
+builder.Services.AddSingleton<TrailerService>();
 
 var app = builder.Build();
 

@@ -136,14 +136,53 @@ function renderDetailsRow(item) {
   row.dataset.details = item.index;
   const cell = el("td");
   cell.colSpan = 6;
-  cell.append(renderDetails(item));
+  cell.append(renderDetails(item, true));
   row.append(cell);
   row.hidden = !state.expanded.has(item.index);
   return row;
 }
 
-function renderDetails(item) {
+function createTrailerStage(item, loadImmediately) {
+  const stage = el("div", "stage");
+  const img = el("img", "frame");
+  img.alt = item.title;
+  img.loading = "lazy";
+  img.dataset.src = item.frameUrl;
+  if (loadImmediately) img.src = item.frameUrl;
+
+  const button = el("button", "play", ui("play"));
+  button.type = "button";
+
+  const reset = () => {
+    stage.replaceChildren(img, button);
+  };
+
+  button.addEventListener("click", () => {
+    const status = el("div", "trailer-status", ui("trailerLoading"));
+    const video = document.createElement("video");
+    video.controls = true;
+    video.autoplay = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    const clearStatus = () => status.remove();
+    video.addEventListener("playing", clearStatus);
+    video.addEventListener("canplay", clearStatus);
+    video.addEventListener("error", () => {
+      stage.replaceChildren(el("div", "trailer-status error", ui("trailerError")));
+    });
+    video.src = item.trailerUrl;
+    stage.replaceChildren(video, status);
+    video.play().catch(() => {});
+  });
+
+  stage.resetStage = reset;
+  reset();
+  return stage;
+}
+
+function renderDetails(item, includeTrailer) {
   const container = el("div", "details");
+  if (includeTrailer) container.append(createTrailerStage(item, false));
   if (item.kind === "series" && item.seasons?.length) {
     container.append(el("h4", "", ui("seasons")));
     const seasons = el("ul");
@@ -172,8 +211,22 @@ function renderDetails(item) {
 function toggleDetails(index) {
   if (state.expanded.has(index)) state.expanded.delete(index);
   else state.expanded.add(index);
+  const expanded = state.expanded.has(index);
   const detailsRow = $(`tr.details-row[data-details="${index}"]`);
-  if (detailsRow) detailsRow.hidden = !state.expanded.has(index);
+  if (!detailsRow) return;
+  detailsRow.hidden = !expanded;
+  if (expanded) {
+    const img = detailsRow.querySelector("img.frame");
+    if (img && !img.getAttribute("src")) img.src = img.dataset.src;
+  } else {
+    const video = detailsRow.querySelector("video");
+    if (video) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    }
+    detailsRow.querySelector(".stage")?.resetStage?.();
+  }
 }
 
 function renderGalleryReset() {
@@ -189,6 +242,7 @@ function renderGalleryAppend(items) {
 function renderGalleryCard(item) {
   const card = el("article", "card");
   card.dataset.index = item.index;
+  card.append(createTrailerStage(item, true));
   card.append(el("h3", "", item.title));
   card.append(el("p", "", item.actors.join(", ")));
   card.append(el("p", "", `${item.year} · ${item.genre} · ${ui(item.kind)}`));

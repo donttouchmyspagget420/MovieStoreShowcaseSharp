@@ -1,0 +1,278 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using MovieStoreShowcaseSharp.Models;
+using SkiaSharp;
+
+namespace MovieStoreShowcaseSharp.Services.Trailers;
+
+public sealed class TrailerService
+{
+    private readonly MovieGenerator _movies;
+    private readonly string _fontsDirectory;
+    private readonly string _cacheDirectory;
+    private readonly string _ffmpegPath;
+    private readonly ILogger<TrailerService> _logger;
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _keyLocks = new();
+    private readonly ConcurrentDictionary<string, Lazy<Task<string>>> _jobs = new();
+    private readonly SemaphoreSlim _encodeSlots;
+
+    public TrailerService(MovieGenerator movies, IHostEnvironment environment, IConfiguration configuration, ILogger<TrailerService> logger)
+    {
+        _movies = movies;
+        _logger = logger;
+        var fontsRelative = configuration["TrailerFontsPath"] ?? "Assets/fonts";
+        _fontsDirectory = Path.GetFullPath(Path.Combine(environment.ContentRootPath, fontsRelative));
+        if (!Directory.Exists(_fontsDirectory))
+            _fontsDirectory = Path.Combine(AppContext.BaseDirectory, fontsRelative);
+
+        var cacheConfigured = configuration["TrailerCachePath"];
+        _cacheDirectory = string.IsNullOrWhiteSpace(cacheConfigured)
+            ? Path.Combine(Path.GetTempPath(), "moviestore-showcase-trailers")
+            : Path.GetFullPath(Path.Combine(environment.ContentRootPath, cacheConfigured));
+        Directory.CreateDirectory(_cacheDirectory);
+
+        _ffmpegPath = configuration["FfmpegPath"] ?? "ffmpeg";
+        _encodeSlots = new SemaphoreSlim(Math.Clamp(Environment.ProcessorCount / 4, 1, 3));
+    }
+
+    public TrailerPlan GetPlan(LocaleData locale, ulong seed, int index)
+    {
+        var core = _movies.GetCore(locale, seed, Math.Max(1, index));
+        return TrailerPlanner.Create(core, _movies.GetTrailerSeed(core));
+    }
+
+    public async Task<byte[]> GetFrameJpegAsync(LocaleData locale, ulong seed, int index, double? at = null)
+    {
+        index = Math.Max(1, index);
+        if (at.HasValue)
+            return RenderFrameJpeg(GetPlan(locale, seed, index), at.Value);
+
+        var key = CacheKey(locale, seed, index);
+        var path = Path.Combine(_cacheDirectory, $"{key}.frame.jpg");
+        if (File.Exists(path))
+            return await File.ReadAllBytesAsync(path);
+
+        var gate = _keyLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            if (File.Exists(path))
+                return await File.ReadAllBytesAsync(path);
+
+            Directory.CreateDirectory(_cacheDirectory);
+            var plan = GetPlan(locale, seed, index);
+            var bytes = RenderFrameJpeg(plan, plan.FrameTime);
+            var temp = $"{path}.{Guid.NewGuid():N}.tmp";
+            await File.WriteAllBytesAsync(temp, bytes);
+            File.Move(temp, path, true);
+            return bytes;
+        }
+        finally
+        {
+            gate.Release();
+            if (gate.CurrentCount == 1) _keyLocks.TryRemove(key, out _);
+        }
+    }
+
+    public Task<string> GetTrailerPathAsync(LocaleData locale, ulong seed, int index)
+    {
+        index = Math.Max(1, index);
+        var key = CacheKey(locale, seed, index);
+        var finalPath = Path.Combine(_cacheDirectory, $"{key}.mp4");
+        if (File.Exists(finalPath))
+            return Task.FromResult(finalPath);
+
+        _jobs.TryRemove(key, out _);
+        var lazy = _jobs.GetOrAdd(key, _ => new Lazy<Task<string>>(() => EncodeAsync(locale, seed, index, key, finalPath),
+            LazyThreadSafetyMode.ExecutionAndPublication));
+        return AwaitJobAsync(key, lazy);
+    }
+
+    private async Task<string> AwaitJobAsync(string key, Lazy<Task<string>> lazy)
+    {
+        try
+        {
+            return await lazy.Value;
+        }
+        catch
+        {
+            _jobs.TryRemove(new KeyValuePair<string, Lazy<Task<string>>>(key, lazy));
+            throw;
+        }
+    }
+
+    private async Task<string> EncodeAsync(LocaleData locale, ulong seed, int index, string key, string finalPath)
+    {
+        await _encodeSlots.WaitAsync();
+        try
+        {
+            if (File.Exists(finalPath)) return finalPath;
+
+            Directory.CreateDirectory(_cacheDirectory);
+            var plan = GetPlan(locale, seed, index);
+            var wavPath = Path.Combine(_cacheDirectory, $"{key}.{Guid.NewGuid():N}.wav.tmp");
+            var tempOutput = Path.Combine(_cacheDirectory, $"{key}.{Guid.NewGuid():N}.tmp.mp4");
+            try
+            {
+                var wavBytes = TrailerAudio.Synthesize(plan);
+                await File.WriteAllBytesAsync(wavPath, wavBytes);
+
+                var args = new[]
+                {
+                    "-hide_banner", "-loglevel", "error", "-y",
+                    "-f", "rawvideo", "-pix_fmt", "bgra",
+                    "-s", $"{TrailerPlan.Width}x{TrailerPlan.Height}",
+                    "-r", TrailerPlan.Fps.ToString(),
+                    "-i", "pipe:0",
+                    "-i", wavPath,
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                    "-pix_fmt", "yuv420p", "-profile:v", "main", "-threads", "2",
+                    "-c:a", "aac", "-b:a", "128k", "-ar", "44100",
+                    "-movflags", "+faststart", "-shortest",
+                    tempOutput
+                };
+
+                var startInfo = new ProcessStartInfo(_ffmpegPath)
+                {
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                foreach (var arg in args) startInfo.ArgumentList.Add(arg);
+
+                using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start ffmpeg.");
+                var stdoutTask = process.StandardOutput.ReadToEndAsync();
+                var stderrTask = process.StandardError.ReadToEndAsync();
+
+                try
+                {
+                    var stdin = process.StandardInput.BaseStream;
+                    var workerCount = Math.Clamp(Environment.ProcessorCount / 2, 2, 4);
+                    var frameBytes = TrailerPlan.Width * TrailerPlan.Height * 4;
+                    var slots = new byte[workerCount][];
+                    var workers = new RenderWorker[workerCount];
+                    for (var i = 0; i < workerCount; i++)
+                    {
+                        slots[i] = new byte[frameBytes];
+                        workers[i] = new RenderWorker(plan, _fontsDirectory);
+                    }
+                    try
+                    {
+                        var options = new ParallelOptions { MaxDegreeOfParallelism = workerCount };
+                        for (var frameStart = 0; frameStart < plan.FrameCount; frameStart += workerCount)
+                        {
+                            var count = Math.Min(workerCount, plan.FrameCount - frameStart);
+                            var start = frameStart;
+                            Parallel.For(0, count, options, i => workers[i].Render(start + i, slots[i]));
+                            for (var i = 0; i < count; i++)
+                            {
+                                var buffer = slots[i];
+                                for (var offset = 0; offset < frameBytes; offset += 64 * 1024)
+                                {
+                                    var length = Math.Min(64 * 1024, frameBytes - offset);
+                                    await stdin.WriteAsync(buffer.AsMemory(offset, length));
+                                }
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        foreach (var worker in workers) worker.Dispose();
+                    }
+                    await stdin.FlushAsync();
+                    process.StandardInput.Close();
+                }
+                catch
+                {
+                    try { if (!process.HasExited) process.Kill(true); } catch { }
+                    var error = await stderrTask;
+                    _logger.LogError("Trailer encode failed: {Error}", error);
+                    throw new InvalidOperationException("Trailer encode failed: " + error);
+                }
+
+                await process.WaitForExitAsync();
+                await stdoutTask;
+                var stderr = await stderrTask;
+                if (process.ExitCode != 0)
+                    throw new InvalidOperationException($"ffmpeg exited with code {process.ExitCode}: {stderr}");
+
+                File.Move(tempOutput, finalPath, true);
+                _logger.LogInformation("Encoded trailer {Key} ({Frames} frames, {Seconds:0.0}s)", key, plan.FrameCount, plan.Duration);
+                return finalPath;
+            }
+            finally
+            {
+                TryDelete(wavPath);
+                TryDelete(tempOutput);
+            }
+        }
+        finally
+        {
+            _encodeSlots.Release();
+        }
+    }
+
+    private byte[] RenderFrameJpeg(TrailerPlan plan, double at)
+    {
+        var time = Math.Clamp(at, 0, Math.Max(0, plan.Duration - 1.0 / TrailerPlan.Fps));
+        var frameIndex = (int)Math.Clamp(Math.Round(time * TrailerPlan.Fps), 0, plan.FrameCount - 1);
+        using var renderer = new TrailerRenderer(plan, _fontsDirectory);
+        using var bitmap = new SKBitmap(new SKImageInfo(TrailerPlan.Width, TrailerPlan.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using var canvas = new SKCanvas(bitmap);
+        renderer.RenderFrame(canvas, frameIndex);
+        canvas.Flush();
+        using var data = bitmap.Encode(SKEncodedImageFormat.Jpeg, 88);
+        return data.ToArray();
+    }
+
+    private string CacheKey(LocaleData locale, ulong seed, int index)
+    {
+        var core = _movies.GetCore(locale, seed, index);
+        var trailerSeed = _movies.GetTrailerSeed(core);
+        return $"v4-{trailerSeed:x16}";
+    }
+
+    private sealed class RenderWorker : IDisposable
+    {
+        private readonly TrailerRenderer _renderer;
+        private readonly SKBitmap _bitmap;
+        private readonly SKCanvas _canvas;
+
+        public RenderWorker(TrailerPlan plan, string fontsDirectory)
+        {
+            _renderer = new TrailerRenderer(plan, fontsDirectory);
+            _bitmap = new SKBitmap(new SKImageInfo(TrailerPlan.Width, TrailerPlan.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
+            _canvas = new SKCanvas(_bitmap);
+        }
+
+        public void Render(int frameIndex, byte[] destination)
+        {
+            _renderer.RenderFrame(_canvas, frameIndex);
+            _canvas.Flush();
+            System.Runtime.InteropServices.Marshal.Copy(_bitmap.GetPixels(), destination, 0, destination.Length);
+        }
+
+        public void Dispose()
+        {
+            _canvas.Dispose();
+            _bitmap.Dispose();
+            _renderer.Dispose();
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch
+        {
+        }
+    }
+}
