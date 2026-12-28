@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
 using MovieStoreShowcaseSharp.Services;
 using MovieStoreShowcaseSharp.Services.Trailers;
@@ -74,6 +76,57 @@ public sealed class ShowcaseApiController : ControllerBase
         var path = await _trailers.GetTrailerPathAsync(localeData, seed, Math.Max(1, index));
         Response.Headers.CacheControl = "public, max-age=31536000, immutable";
         return PhysicalFile(path, "video/mp4", enableRangeProcessing: true);
+    }
+
+    [HttpGet("export")]
+    public async Task<IActionResult> Export(
+        [FromQuery] string? locale,
+        [FromQuery] ulong seed = 0,
+        [FromQuery] int page = 1,
+        [FromQuery] double likes = 5,
+        [FromQuery] double reviews = 3)
+    {
+        if (!_locales.TryGet(locale, out var localeData))
+            return NotFound();
+
+        var moviePage = _movies.GetPage(localeData, seed, page, ClampAverage(likes), ClampAverage(reviews));
+        var paths = await Task.WhenAll(moviePage.Items.Select(item => _trailers.GetTrailerPathAsync(localeData, seed, item.Index)));
+
+        using var memory = new MemoryStream();
+        using (var archive = new ZipArchive(memory, ZipArchiveMode.Create, true))
+        {
+            var used = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < moviePage.Items.Count; i++)
+            {
+                var baseName = SanitizeFileName(moviePage.Items[i].Title);
+                var entryName = baseName + ".mp4";
+                if (used.TryGetValue(baseName, out var count))
+                {
+                    count++;
+                    used[baseName] = count;
+                    entryName = $"{baseName} ({count}).mp4";
+                }
+                else
+                {
+                    used[baseName] = 1;
+                }
+
+                var entry = archive.CreateEntry(entryName, CompressionLevel.Fastest);
+                await using var entryStream = entry.Open();
+                await using var file = System.IO.File.OpenRead(paths[i]);
+                await file.CopyToAsync(entryStream);
+            }
+        }
+
+        return File(memory.ToArray(), "application/zip", $"trailers-page-{moviePage.Page}.zip");
+    }
+
+    private static string SanitizeFileName(string title)
+    {
+        var cleaned = Regex.Replace(title, @"[<>:""/\\|?*\x00-\x1F]", " ");
+        cleaned = Regex.Replace(cleaned, @"\s+", " ").Trim().TrimEnd('.');
+        if (cleaned.Length > 80) cleaned = cleaned[..80].Trim();
+        return string.IsNullOrWhiteSpace(cleaned) ? "movie" : cleaned;
     }
 
     private static double ClampAverage(double value) => double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 10);

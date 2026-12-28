@@ -357,6 +357,41 @@ function bindEvents() {
     await loadTablePage();
   });
 
+  $("#export").addEventListener("click", async () => {
+    const button = $("#export");
+    if (button.disabled) return;
+    const page = state.tablePage;
+    button.disabled = true;
+    button.textContent = ui("exporting");
+    try {
+      const params = new URLSearchParams({
+        locale: state.locale.code,
+        seed: state.seed,
+        page: String(page),
+        likes: String(state.likes),
+        reviews: String(state.reviews),
+      });
+      const response = await fetch(`/api/export?${params}`);
+      if (!response.ok) throw new Error("export failed");
+      const blob = await response.blob();
+      const disposition = response.headers.get("Content-Disposition") || "";
+      const match = /filename="?([^";]+)"?/i.exec(disposition);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = match ? match[1] : `trailers-page-${page}.zip`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (error) {
+      console.error(error);
+    } finally {
+      button.disabled = false;
+      button.textContent = ui("export");
+    }
+  });
+
   $("#view-table").addEventListener("click", async () => {
     if (state.view === "table") return;
     setView("table");
