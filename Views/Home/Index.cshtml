@@ -22,6 +22,10 @@
         <span data-i18n="reviewsPerMovie"></span>
         <input id="reviews" type="number" min="0" max="10" step="0.1" value="3" />
     </label>
+    <div class="view-switch">
+        <button id="view-table" type="button" data-i18n="viewTable"></button>
+        <button id="view-gallery" type="button" data-i18n="viewGallery"></button>
+    </div>
 </header>
 
 <section id="table-view">
@@ -43,4 +47,9 @@
         <span id="page-info"></span>
         <button id="next-page" type="button" data-i18n="next"></button>
     </div>
+</section>
+
+<section id="gallery-view" hidden>
+    <div id="gallery-grid"></div>
+    <div id="gallery-sentinel" class="gallery-sentinel"></div>
 </section>

@@ -4,10 +4,18 @@
   seed: "",
   likes: 5,
   reviews: 3,
+  view: "table",
+  version: 0,
   tablePage: 1,
   tableItems: [],
+  tableVersion: 0,
+  tableRequestId: 0,
   expanded: new Set(),
-  requestId: 0,
+  galleryItems: [],
+  galleryNextPage: 1,
+  galleryVersion: 0,
+  galleryLoading: false,
+  galleryRequestId: 0,
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -56,14 +64,20 @@ function applyLocale() {
     const key = node.dataset.i18n;
     if (locale.ui[key] !== undefined) node.textContent = locale.ui[key];
   }
-  $("#prev-page").textContent = ui("prev");
-  $("#next-page").textContent = ui("next");
 }
 
 function resetViews() {
+  state.version++;
   state.tablePage = 1;
+  state.tableVersion = 0;
+  state.tableRequestId++;
   state.expanded.clear();
-  state.requestId++;
+  state.galleryItems = [];
+  state.galleryNextPage = 1;
+  state.galleryVersion = 0;
+  state.galleryLoading = false;
+  state.galleryRequestId++;
+  renderGalleryReset();
   window.scrollTo(0, 0);
 }
 
@@ -78,12 +92,15 @@ function movieParams(page) {
 }
 
 async function loadTablePage() {
-  const requestId = ++state.requestId;
-  const response = await fetch(`/api/movies?${movieParams(state.tablePage)}`);
+  const version = state.version;
+  const page = state.tablePage;
+  const requestId = ++state.tableRequestId;
+  const response = await fetch(`/api/movies?${movieParams(page)}`);
   if (!response.ok) throw new Error("movies request failed");
   const data = await response.json();
-  if (requestId !== state.requestId) return;
+  if (version !== state.version || page !== state.tablePage || requestId !== state.tableRequestId) return;
   state.tableItems = data.items;
+  state.tableVersion = version;
   state.expanded.clear();
   renderTable();
 }
@@ -151,9 +168,81 @@ function toggleDetails(index) {
   if (detailsRow) detailsRow.hidden = !state.expanded.has(index);
 }
 
+function renderGalleryReset() {
+  const grid = $("#gallery-grid");
+  if (grid) grid.replaceChildren();
+}
+
+function renderGalleryAppend(items) {
+  const grid = $("#gallery-grid");
+  for (const item of items) grid.append(renderGalleryCard(item));
+}
+
+function renderGalleryCard(item) {
+  const card = el("article", "card");
+  card.dataset.index = item.index;
+  card.append(el("h3", "", item.title));
+  card.append(el("p", "", item.actors.join(", ")));
+  card.append(el("p", "", `${item.year} · ${item.genre} · ${ui("movie")}`));
+
+  const toggle = el("button", "details-toggle", ui("details"));
+  toggle.type = "button";
+  const detailsWrap = el("div");
+  detailsWrap.hidden = true;
+  detailsWrap.append(renderDetails(item));
+  toggle.addEventListener("click", () => {
+    detailsWrap.hidden = !detailsWrap.hidden;
+    toggle.textContent = detailsWrap.hidden ? ui("details") : ui("hideDetails");
+  });
+
+  card.append(toggle, detailsWrap);
+  return card;
+}
+
+async function loadGalleryPage() {
+  if (state.galleryLoading) return;
+  const version = state.version;
+  const page = state.galleryNextPage;
+  const requestId = ++state.galleryRequestId;
+  state.galleryLoading = true;
+  let succeeded = false;
+  try {
+    const response = await fetch(`/api/movies?${movieParams(page)}`);
+    if (!response.ok) throw new Error("gallery request failed");
+    const data = await response.json();
+    if (version !== state.version || requestId !== state.galleryRequestId) return;
+    state.galleryItems.push(...data.items);
+    state.galleryNextPage = page + 1;
+    state.galleryVersion = version;
+    renderGalleryAppend(data.items);
+    succeeded = true;
+  } finally {
+    if (requestId === state.galleryRequestId) {
+      state.galleryLoading = false;
+      if (succeeded) setTimeout(maybeLoadMoreGallery, 0);
+    }
+  }
+}
+
+function maybeLoadMoreGallery() {
+  if (state.view !== "gallery" || state.galleryLoading) return;
+  if (state.galleryVersion !== state.version) return;
+  const sentinel = $("#gallery-sentinel");
+  if (sentinel.getBoundingClientRect().top < window.innerHeight + 200) loadGalleryPage();
+}
+
 async function reload() {
   resetViews();
-  await loadTablePage();
+  if (state.view === "table") await loadTablePage();
+  else await loadGalleryPage();
+}
+
+function setView(view) {
+  state.view = view;
+  $("#table-view").hidden = view !== "table";
+  $("#gallery-view").hidden = view !== "gallery";
+  $("#view-table").classList.toggle("active", view === "table");
+  $("#view-gallery").classList.toggle("active", view === "gallery");
 }
 
 function bindEvents() {
@@ -205,6 +294,31 @@ function bindEvents() {
     state.expanded.clear();
     await loadTablePage();
   });
+
+  $("#view-table").addEventListener("click", async () => {
+    if (state.view === "table") return;
+    setView("table");
+    if (state.tableVersion !== state.version) await loadTablePage();
+  });
+
+  $("#view-gallery").addEventListener("click", async () => {
+    if (state.view === "gallery") return;
+    setView("gallery");
+    if (state.galleryVersion !== state.version) {
+      state.galleryItems = [];
+      state.galleryNextPage = 1;
+      renderGalleryReset();
+      await loadGalleryPage();
+    }
+  });
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) maybeLoadMoreGallery();
+    },
+    { rootMargin: "200px" }
+  );
+  observer.observe($("#gallery-sentinel"));
 }
 
 async function init() {
@@ -224,6 +338,7 @@ async function init() {
 
   applyLocale();
   bindEvents();
+  setView("table");
   await loadTablePage();
 }
 

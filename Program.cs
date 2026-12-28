@@ -8,6 +8,7 @@ builder.Services.AddSingleton<MovieGenerator>();
 
 var app = builder.Build();
 
+app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthorization();
 

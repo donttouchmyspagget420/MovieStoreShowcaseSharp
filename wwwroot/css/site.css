@@ -65,6 +65,20 @@ button:disabled {
   border-color: #c00;
 }
 
+.view-switch {
+  display: flex;
+  margin-left: auto;
+}
+
+.view-switch button + button {
+  margin-left: -1px;
+}
+
+.view-switch button.active {
+  background: #222;
+  color: #fff;
+}
+
 #likes,
 #reviews {
   width: 70px;
@@ -128,4 +142,41 @@ tbody tr.data-row:hover {
   align-items: center;
   gap: 10px;
   margin-top: 10px;
+}
+
+.gallery-sentinel {
+  height: 24px;
+}
+
+#gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.card {
+  border: 1px solid #ccc;
+  padding: 8px;
+  background: #fff;
+}
+
+.card h3 {
+  margin: 6px 0 4px;
+  font-size: 16px;
+}
+
+.card p {
+  margin: 2px 0;
+  font-size: 13px;
+}
+
+.card .details {
+  margin-top: 6px;
+  border-top: 1px solid #ddd;
+  padding-top: 6px;
+}
+
+.card .details-toggle {
+  margin-top: 6px;
 }
