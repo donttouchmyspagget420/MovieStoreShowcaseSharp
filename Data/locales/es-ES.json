@@ -1,0 +1,314 @@
+{
+  "code": "es-ES",
+  "displayName": "Español (España)",
+  "htmlLang": "es-ES",
+  "bogusLocale": "es",
+  "isDefault": false,
+  "ui": {
+    "appTitle": "Escaparate de Cine",
+    "language": "Idioma",
+    "seed": "Semilla",
+    "random": "Aleatoria",
+    "likesPerMovie": "Me gusta por película",
+    "reviewsPerMovie": "Reseñas por película",
+    "viewTable": "Vista de tabla",
+    "viewGallery": "Vista de galería",
+    "prev": "Anterior",
+    "next": "Siguiente",
+    "page": "Página {0}",
+    "export": "Exportar",
+    "exporting": "Exportando...",
+    "loading": "Cargando...",
+    "colIndex": "#",
+    "colTitle": "Título",
+    "colActors": "Reparto",
+    "colYear": "Año",
+    "colGenre": "Género",
+    "colType": "Tipo",
+    "movie": "Película",
+    "series": "Serie",
+    "details": "Detalles",
+    "hideDetails": "Ocultar detalles",
+    "play": "Reproducir tráiler",
+    "trailerLoading": "Cargando tráiler...",
+    "trailerError": "No se pudo cargar el tráiler.",
+    "likes": "Me gusta",
+    "reviews": "Reseñas",
+    "noReviews": "Sin reseñas",
+    "seasons": "Temporadas",
+    "seasonLine": "Temporada {0} · {1} · {2} episodios",
+    "error": "Algo salió mal."
+  },
+  "titleTemplates": [
+    "El {nounM}",
+    "La {nounF}",
+    "El {adjM} {nounM}",
+    "La {adjF} {nounF}",
+    "El último {nounM}",
+    "La última {nounF}",
+    "El regreso de la {nounF}",
+    "La leyenda del {nounM}",
+    "El secreto de la {nounF}",
+    "La sombra del {nounM}",
+    "El misterio de la {nounF}",
+    "Operación {nounM}",
+    "Destino: {nounF}",
+    "Una noche en {place}",
+    "El secreto de {place}",
+    "Más allá de {place}",
+    "{nounM} {number}"
+  ],
+  "titleSlots": {
+    "nounM": [
+      "puerto silencioso",
+      "horizonte de cristal",
+      "eco carmesí",
+      "tren de medianoche",
+      "último tren",
+      "secreto",
+      "misterio",
+      "viaje final",
+      "guardián del faro",
+      "refugio perdido",
+      "camino de ceniza",
+      "reloj de arena",
+      "caballero oscuro",
+      "jardín secreto",
+      "río de neón",
+      "imperio olvidado",
+      "tesoro escondido",
+      "invierno eterno"
+    ],
+    "nounF": [
+      "ciudad perdida",
+      "noche eterna",
+      "tormenta silenciosa",
+      "llave esmeralda",
+      "luna de papel",
+      "carretera roja",
+      "isla secreta",
+      "flor del desierto",
+      "sombra del norte",
+      "última frontera",
+      "casa junto al mar",
+      "historia prohibida",
+      "estrella solitaria",
+      "tierra prometida",
+      "memoria rota",
+      "canción olvidada",
+      "araña de cristal",
+      "montaña azul"
+    ],
+    "adjM": [
+      "oscuro",
+      "eterno",
+      "último",
+      "rojo",
+      "perdido",
+      "prohibido",
+      "salvaje",
+      "helado",
+      "silencioso",
+      "dorado",
+      "lejano",
+      "secreto",
+      "roto",
+      "valiente"
+    ],
+    "adjF": [
+      "oscura",
+      "eterna",
+      "última",
+      "roja",
+      "perdida",
+      "prohibida",
+      "salvaje",
+      "helada",
+      "silenciosa",
+      "dorada",
+      "lejana",
+      "secreta",
+      "rota",
+      "valiente"
+    ],
+    "place": [
+      "Madrid",
+      "Sevilla",
+      "Barcelona",
+      "Valencia",
+      "Bilbao",
+      "Cádiz",
+      "Granada",
+      "Toledo"
+    ],
+    "number": [
+      "2",
+      "3",
+      "7",
+      "9",
+      "13",
+      "21",
+      "42",
+      "99"
+    ]
+  },
+  "genres": [
+    "Acción",
+    "Aventura",
+    "Animación",
+    "Comedia",
+    "Crimen",
+    "Documental",
+    "Drama",
+    "Fantasía",
+    "Terror",
+    "Misterio",
+    "Romance",
+    "Ciencia ficción",
+    "Thriller",
+    "Western"
+  ],
+  "reviewTemplates": {
+    "positive": [
+      "Una {adj} {noun} que {verb}.",
+      "{phrase}. La {noun} es {adj} de principio a fin.",
+      "No esperaba mucho, pero esta {noun} es {adj}.",
+      "{phrase} — volvería a verla sin dudarlo.",
+      "Una de las {noun}s más {adj}s que he visto este año."
+    ],
+    "mixed": [
+      "La {noun} es {adj}, aunque el ritmo flaquea por momentos.",
+      "Una {adj} {noun} con algunos altibajos.",
+      "{phrase}, pero no está exenta de fallos.",
+      "Algunas escenas son {adjPlural}; otras quedan sin pulir.",
+      "Funciona como {noun}, aunque está lejos de ser perfecta."
+    ],
+    "negative": [
+      "La {noun} se siente {adj} y demasiado larga.",
+      "{phrase}. No podía esperar a que terminara.",
+      "Una {noun} {adj} que desperdicia su potencial.",
+      "Ni siquiera los mejores momentos logran salvar esta {noun}.",
+      "Quería que me gustara, pero la {noun} es simplemente {adj}."
+    ]
+  },
+  "reviewSlots": {
+    "positive": {
+      "adj": [
+        "fascinante",
+        "brillante",
+        "inolvidable",
+        "emotiva",
+        "trepidante",
+        "preciosa",
+        "magistral",
+        "redonda"
+      ],
+      "noun": [
+        "película",
+        "historia",
+        "experiencia",
+        "aventura",
+        "obra",
+        "producción"
+      ],
+      "verb": [
+        "te atrapa desde la primera escena",
+        "no deja respirar",
+        "se queda contigo",
+        "sorprende hasta el final"
+      ],
+      "phrase": [
+        "Un verdadero triunfo",
+        "Cine puro",
+        "Una apuesta valiente",
+        "Una gran sorpresa"
+      ]
+    },
+    "mixed": {
+      "adj": [
+        "entretenida",
+        "correcta",
+        "desigual",
+        "irregular",
+        "prometedora",
+        "sencilla"
+      ],
+      "noun": [
+        "película",
+        "historia",
+        "experiencia",
+        "aventura",
+        "obra",
+        "producción"
+      ],
+      "phrase": [
+        "Una grata sorpresa",
+        "Un intento interesante",
+        "Una propuesta curiosa",
+        "Un pasatiempo aceptable"
+      ],
+      "adjPlural": [
+        "entretenidas",
+        "correctas",
+        "desiguales",
+        "irregulares",
+        "prometedoras",
+        "sencillas"
+      ]
+    },
+    "negative": {
+      "adj": [
+        "aburrida",
+        "predecible",
+        "pesada",
+        "confusa",
+        "tediosa",
+        "floja"
+      ],
+      "noun": [
+        "película",
+        "historia",
+        "experiencia",
+        "aventura",
+        "obra",
+        "producción"
+      ],
+      "phrase": [
+        "Una decepción",
+        "Una oportunidad perdida",
+        "Un desastre",
+        "Una pérdida de tiempo"
+      ]
+    }
+  },
+  "trailer": {
+    "taglines": [
+      "ESTE OTOÑO",
+      "ALGUNOS SECRETOS NUNCA DESAPARECEN",
+      "LA VERDAD ESTÁ MÁS CERCA DE LO QUE CREES",
+      "UNA NOCHE LO CAMBIA TODO",
+      "NO HAY VUELTA ATRÁS",
+      "LA HISTORIA COMIENZA",
+      "CADA ELECCIÓN TIENE UN PRECIO",
+      "MÁS ALLÁ DEL HORIZONTE",
+      "UN NUEVO CAPÍTULO COMIENZA",
+      "NADA ES LO QUE PARECE"
+    ],
+    "seriesTaglines": [
+      "EL SIGUIENTE CAPÍTULO",
+      "UNA NUEVA TEMPORADA",
+      "LA HISTORIA CONTINÚA",
+      "TODOS TIENEN ALGO QUE ESCONDER",
+      "LA ESPERA TERMINÓ"
+    ],
+    "releaseLines": [
+      "PRÓXIMAMENTE",
+      "EN CINES ESTE OTOÑO",
+      "SOLO EN CINES",
+      "YA DISPONIBLE",
+      "NO TE LO PIERDAS",
+      "MUY PRONTO"
+    ],
+    "starring": "REPARTO"
+  }
+}

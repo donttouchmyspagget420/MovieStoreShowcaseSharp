@@ -1,0 +1,305 @@
+{
+  "code": "en-US",
+  "displayName": "English (USA)",
+  "htmlLang": "en-US",
+  "bogusLocale": "en",
+  "isDefault": true,
+  "ui": {
+    "appTitle": "Movie Store Showcase",
+    "language": "Language",
+    "seed": "Seed",
+    "random": "Random",
+    "likesPerMovie": "Likes per movie",
+    "reviewsPerMovie": "Reviews per movie",
+    "viewTable": "Table View",
+    "viewGallery": "Gallery View",
+    "prev": "Previous",
+    "next": "Next",
+    "page": "Page {0}",
+    "export": "Export",
+    "exporting": "Exporting...",
+    "loading": "Loading...",
+    "colIndex": "#",
+    "colTitle": "Title",
+    "colActors": "Actors",
+    "colYear": "Year",
+    "colGenre": "Genre",
+    "colType": "Type",
+    "movie": "Movie",
+    "series": "Series",
+    "details": "Details",
+    "hideDetails": "Hide details",
+    "play": "Play trailer",
+    "trailerLoading": "Loading trailer...",
+    "trailerError": "Could not load trailer.",
+    "likes": "Likes",
+    "reviews": "Reviews",
+    "noReviews": "No reviews",
+    "seasons": "Seasons",
+    "seasonLine": "Season {0} · {1} · {2} episodes",
+    "error": "Something went wrong."
+  },
+  "titleTemplates": [
+    "The {noun}",
+    "The {adj} {noun}",
+    "{adj} {noun}",
+    "The {noun} of {place}",
+    "Return of the {noun}",
+    "The Last {noun}",
+    "The {noun} Protocol",
+    "{noun} {number}",
+    "Beyond the {noun}",
+    "The {noun} Hunter",
+    "The {noun} Story",
+    "The Secret of {noun}",
+    "The {noun} Chase",
+    "Echoes of {noun}"
+  ],
+  "titleSlots": {
+    "noun": [
+      "Silent Harbor",
+      "Glass Horizon",
+      "Crimson Echo",
+      "Paper Moon",
+      "Velvet Shadow",
+      "Neon River",
+      "Winter Crown",
+      "Last Signal",
+      "Iron Tide",
+      "Borrowed Time",
+      "Distant Thunder",
+      "Hidden Compass",
+      "Burning Sky",
+      "Quiet Storm",
+      "Golden Cage",
+      "Shattered Glass",
+      "Emerald Key",
+      "Hollow Crown",
+      "Frozen Flame",
+      "Stolen Summer",
+      "Midnight Train",
+      "Copper Moon",
+      "Final Voyage",
+      "Secret Garden",
+      "Lonely Star",
+      "Electric Dream",
+      "Fallen Kingdom",
+      "Silver Lining",
+      "Wild Horizon",
+      "Desert Rose",
+      "Northern Lights",
+      "Midnight Garden",
+      "Salt and Smoke",
+      "Broken Compass",
+      "Crystal Lake",
+      "Scarlet Letter",
+      "Distant Shores",
+      "Phantom Limb",
+      "Restless Soul",
+      "Summer Rain"
+    ],
+    "adj": [
+      "Hidden",
+      "Broken",
+      "Burning",
+      "Electric",
+      "Crimson",
+      "Midnight",
+      "Secret",
+      "Wild",
+      "Distant",
+      "Frozen",
+      "Golden",
+      "Shattered",
+      "Velvet",
+      "Iron",
+      "Neon",
+      "Fading",
+      "Stolen",
+      "Endless",
+      "Quiet",
+      "Restless",
+      "Scarlet",
+      "Silver",
+      "Phantom",
+      "Lost"
+    ],
+    "place": [
+      "Tomorrow",
+      "the Forgotten Coast",
+      "the Old Empire",
+      "Yesterday",
+      "the Silver Mountains",
+      "the Deep",
+      "the Red Desert",
+      "Nowhere",
+      "the Lost Valley",
+      "the Northern Sea"
+    ],
+    "number": [
+      "2",
+      "3",
+      "7",
+      "9",
+      "13",
+      "21",
+      "42",
+      "99"
+    ]
+  },
+  "genres": [
+    "Action",
+    "Adventure",
+    "Animation",
+    "Comedy",
+    "Crime",
+    "Documentary",
+    "Drama",
+    "Fantasy",
+    "Horror",
+    "Mystery",
+    "Romance",
+    "Sci-Fi",
+    "Thriller",
+    "Western"
+  ],
+  "reviewTemplates": {
+    "positive": [
+      "The {noun} is {adj} and {verb}.",
+      "{phrase}. The {noun} is {adj} from start to finish.",
+      "I did not expect much, but this {noun} is {adj}.",
+      "{phrase} — I would gladly watch it again.",
+      "One of the most {adj} {noun} I have seen this year."
+    ],
+    "mixed": [
+      "The {noun} is {adj}, even if the pacing drags in places.",
+      "The {noun} is {adj} with a few rough edges.",
+      "{phrase}, but not without flaws.",
+      "Some scenes are {adj}; others feel unfinished.",
+      "Works as a {noun}, though it is far from perfect."
+    ],
+    "negative": [
+      "The {noun} feels {adj} and overlong.",
+      "{phrase}. I could not wait for it to end.",
+      "The {noun} is {adj} and wastes its potential.",
+      "Even the {adj} moments cannot save this {noun}.",
+      "I wanted to like it, but the {noun} is simply {adj}."
+    ]
+  },
+  "reviewSlots": {
+    "positive": {
+      "adj": [
+        "gripping",
+        "stunning",
+        "remarkable",
+        "gorgeous",
+        "thrilling",
+        "charming",
+        "brilliant",
+        "unforgettable",
+        "haunting",
+        "amusing"
+      ],
+      "noun": [
+        "film",
+        "story",
+        "experience",
+        "journey",
+        "thriller",
+        "drama"
+      ],
+      "verb": [
+        "grips you from the first scene",
+        "keeps you guessing",
+        "stays with you for days",
+        "never lets go",
+        "takes its time to land"
+      ],
+      "phrase": [
+        "A real triumph",
+        "Pure cinema",
+        "A bold vision",
+        "A pleasant surprise",
+        "An instant classic"
+      ]
+    },
+    "mixed": {
+      "adj": [
+        "entertaining",
+        "decent",
+        "uneven",
+        "promising",
+        "simple",
+        "ambitious"
+      ],
+      "noun": [
+        "film",
+        "story",
+        "experience",
+        "journey",
+        "thriller",
+        "drama"
+      ],
+      "phrase": [
+        "A pleasant surprise",
+        "An interesting attempt",
+        "A curious outing",
+        "An acceptable pastime"
+      ]
+    },
+    "negative": {
+      "adj": [
+        "dull",
+        "predictable",
+        "clumsy",
+        "messy",
+        "tedious",
+        "forgettable"
+      ],
+      "noun": [
+        "film",
+        "story",
+        "experience",
+        "journey",
+        "thriller",
+        "drama"
+      ],
+      "phrase": [
+        "A disappointment",
+        "A missed opportunity",
+        "A rough ride",
+        "A waste of talent"
+      ]
+    }
+  },
+  "trailer": {
+    "taglines": [
+      "THIS FALL",
+      "SOME SECRETS NEVER STAY BURIED",
+      "THE TRUTH IS CLOSER THAN YOU THINK",
+      "ONE NIGHT CHANGES EVERYTHING",
+      "NO WAY BACK",
+      "THE STORY BEGINS",
+      "EVERY CHOICE HAS A PRICE",
+      "SOMEWHERE BEYOND THE HORIZON",
+      "A NEW CHAPTER BEGINS",
+      "NOTHING IS WHAT IT SEEMS"
+    ],
+    "seriesTaglines": [
+      "THE NEXT CHAPTER",
+      "A NEW SEASON",
+      "THE STORY CONTINUES",
+      "EVERYONE HAS SOMETHING TO HIDE",
+      "THE WAIT IS OVER"
+    ],
+    "releaseLines": [
+      "COMING SOON",
+      "IN CINEMAS THIS FALL",
+      "ONLY IN THEATERS",
+      "NOW STREAMING",
+      "SEE IT FIRST",
+      "SOON"
+    ],
+    "starring": "STARRING"
+  }
+}
