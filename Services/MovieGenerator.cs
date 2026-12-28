@@ -14,6 +14,8 @@ public sealed class MovieCore
     public required List<string> Actors { get; init; }
     public required int Year { get; init; }
     public required string Genre { get; init; }
+    public required string Kind { get; init; }
+    public List<SeasonDto>? Seasons { get; init; }
 }
 
 public sealed class MovieGenerator
@@ -29,6 +31,8 @@ public sealed class MovieGenerator
     private const ulong ReviewsCountStream = 0x06;
     private const ulong ReviewContentStream = 0x07;
     private const ulong TrailerStream = 0x08;
+    private const ulong KindStream = 0x09;
+    private const ulong SeasonsStream = 0x0A;
 
     public MoviePageDto GetPage(LocaleData locale, ulong seed, int page, double likesAverage, double reviewsAverage)
     {
@@ -70,6 +74,20 @@ public sealed class MovieGenerator
         var year = 1975 + yearRng.NextInt(51);
         var genre = genreRng.Pick(locale.Genres);
 
+        var kindRng = new DeterministicRandom(SeedMix.Mix(recordSeed, KindStream));
+        var isSeries = kindRng.Chance(0.25);
+        var kind = isSeries ? "series" : "movie";
+        List<SeasonDto>? seasons = null;
+        if (isSeries)
+        {
+            var seasonsRng = new DeterministicRandom(SeedMix.Mix(recordSeed, SeasonsStream));
+            var seasonCount = 1 + seasonsRng.NextInt(4);
+            var firstYear = Math.Min(year, 2025 - (seasonCount - 1));
+            seasons = new List<SeasonDto>(seasonCount);
+            for (var seasonNumber = 1; seasonNumber <= seasonCount; seasonNumber++)
+                seasons.Add(new SeasonDto(seasonNumber, firstYear + seasonNumber - 1, 4 + seasonsRng.NextInt(9)));
+        }
+
         return new MovieCore
         {
             Locale = locale,
@@ -79,7 +97,9 @@ public sealed class MovieGenerator
             Title = title,
             Actors = actors,
             Year = year,
-            Genre = genre
+            Genre = genre,
+            Kind = kind,
+            Seasons = seasons
         };
     }
 
@@ -103,6 +123,8 @@ public sealed class MovieGenerator
             Actors = core.Actors,
             Year = core.Year,
             Genre = core.Genre,
+            Kind = core.Kind,
+            Seasons = core.Seasons,
             Likes = likes,
             Reviews = reviews
         };

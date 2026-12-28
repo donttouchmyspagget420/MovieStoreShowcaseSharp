@@ -14,8 +14,11 @@ public sealed class MovieDto
     public List<string> Actors { get; set; } = new();
     public int Year { get; set; }
     public string Genre { get; set; } = "";
+    public string Kind { get; set; } = "movie";
+    public List<SeasonDto>? Seasons { get; set; }
     public int Likes { get; set; }
     public List<ReviewDto> Reviews { get; set; } = new();
 }
 
+public sealed record SeasonDto(int Number, int Year, int Episodes);
 public sealed record ReviewDto(string Author, int Rating, string Text);

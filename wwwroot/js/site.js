@@ -125,7 +125,7 @@ function renderTableRow(item) {
     el("td", "", item.actors.join(", ")),
     el("td", "", item.year),
     el("td", "", item.genre),
-    el("td", "", ui("movie"))
+    el("td", "", ui(item.kind))
   );
   row.addEventListener("click", () => toggleDetails(item.index));
   return row;
@@ -144,6 +144,14 @@ function renderDetailsRow(item) {
 
 function renderDetails(item) {
   const container = el("div", "details");
+  if (item.kind === "series" && item.seasons?.length) {
+    container.append(el("h4", "", ui("seasons")));
+    const seasons = el("ul");
+    for (const season of item.seasons) {
+      seasons.append(el("li", "", fmt(ui("seasonLine"), season.number, season.year, season.episodes)));
+    }
+    container.append(seasons);
+  }
   container.append(el("div", "likes-line", `${ui("likes")}: ${item.likes}`));
   container.append(el("h4", "", ui("reviews")));
   if (item.reviews.length === 0) {
@@ -183,7 +191,7 @@ function renderGalleryCard(item) {
   card.dataset.index = item.index;
   card.append(el("h3", "", item.title));
   card.append(el("p", "", item.actors.join(", ")));
-  card.append(el("p", "", `${item.year} · ${item.genre} · ${ui("movie")}`));
+  card.append(el("p", "", `${item.year} · ${item.genre} · ${ui(item.kind)}`));
 
   const toggle = el("button", "details-toggle", ui("details"));
   toggle.type = "button";
