@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
+using MovieStoreShowcaseSharp.Models;
 using MovieStoreShowcaseSharp.Services;
 using MovieStoreShowcaseSharp.Services.Trailers;
 
@@ -98,7 +100,7 @@ public sealed class ShowcaseApiController : ControllerBase
             var used = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < moviePage.Items.Count; i++)
             {
-                var baseName = SanitizeFileName(moviePage.Items[i].Title);
+                var baseName = SanitizeFileName(moviePage.Items[i].Title, localeData);
                 var entryName = baseName + ".mp4";
                 if (used.TryGetValue(baseName, out var count))
                 {
@@ -118,15 +120,22 @@ public sealed class ShowcaseApiController : ControllerBase
             }
         }
 
-        return File(memory.ToArray(), "application/zip", $"trailers-page-{moviePage.Page}.zip");
+        var exportTemplate = localeData.Ui.GetValueOrDefault("exportFileName");
+        var exportName = string.IsNullOrWhiteSpace(exportTemplate)
+            ? $"{localeData.Code}-{moviePage.Page}.zip"
+            : string.Format(CultureInfo.InvariantCulture, exportTemplate, moviePage.Page);
+        return File(memory.ToArray(), "application/zip", exportName);
     }
 
-    private static string SanitizeFileName(string title)
+    private static string SanitizeFileName(string title, LocaleData locale)
     {
         var cleaned = Regex.Replace(title, @"[<>:""/\\|?*\x00-\x1F]", " ");
         cleaned = Regex.Replace(cleaned, @"\s+", " ").Trim().TrimEnd('.');
         if (cleaned.Length > 80) cleaned = cleaned[..80].Trim();
-        return string.IsNullOrWhiteSpace(cleaned) ? "movie" : cleaned;
+        if (!string.IsNullOrWhiteSpace(cleaned)) return cleaned;
+        return locale.Ui.TryGetValue("movie", out var fallback) && !string.IsNullOrWhiteSpace(fallback)
+            ? fallback
+            : locale.Code;
     }
 
     private static double ClampAverage(double value) => double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 10);

@@ -15,6 +15,7 @@
   <ItemGroup>
     <Content Update="Data/**/*.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets/fonts/*.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets/ffmpeg/**/*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

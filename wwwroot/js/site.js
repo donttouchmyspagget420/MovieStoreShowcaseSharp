@@ -199,7 +199,7 @@ function renderDetails(item, includeTrailer) {
     const list = el("ul");
     for (const review of item.reviews) {
       const li = el("li", "review");
-      li.append(el("div", "review-meta", `${review.author} — ${review.rating}/10`));
+      li.append(el("div", "review-meta", fmt(ui("reviewMeta"), review.author, review.rating)));
       li.append(el("div", "", review.text));
       list.append(li);
     }
@@ -243,9 +243,10 @@ function renderGalleryCard(item) {
   const card = el("article", "card");
   card.dataset.index = item.index;
   card.append(createTrailerStage(item, true));
+  card.append(el("div", "card-index", item.index));
   card.append(el("h3", "", item.title));
   card.append(el("p", "", item.actors.join(", ")));
-  card.append(el("p", "", `${item.year} · ${item.genre} · ${ui(item.kind)}`));
+  card.append(el("p", "", fmt(ui("metaLine"), item.year, item.genre, ui(item.kind))));
 
   const toggle = el("button", "details-toggle", ui("details"));
   toggle.type = "button";
@@ -375,11 +376,16 @@ function bindEvents() {
       if (!response.ok) throw new Error("export failed");
       const blob = await response.blob();
       const disposition = response.headers.get("Content-Disposition") || "";
+      const extended = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
       const match = /filename="?([^";]+)"?/i.exec(disposition);
+      let fileName = extended ? extended[1] : match ? match[1] : fmt(ui("exportFileName"), page);
+      try {
+        fileName = decodeURIComponent(fileName);
+      } catch {}
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = match ? match[1] : `trailers-page-${page}.zip`;
+      link.download = fileName;
       document.body.append(link);
       link.click();
       link.remove();

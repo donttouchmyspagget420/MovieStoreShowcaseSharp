@@ -34,8 +34,56 @@ public sealed class TrailerService
             : Path.GetFullPath(Path.Combine(environment.ContentRootPath, cacheConfigured));
         Directory.CreateDirectory(_cacheDirectory);
 
-        _ffmpegPath = configuration["FfmpegPath"] ?? "ffmpeg";
+        _ffmpegPath = ResolveFfmpeg(configuration, environment);
         _encodeSlots = new SemaphoreSlim(Math.Clamp(Environment.ProcessorCount / 4, 1, 3));
+    }
+
+    private static string ResolveFfmpeg(IConfiguration configuration, IHostEnvironment environment)
+    {
+        var configured = configuration["FfmpegPath"];
+        if (!string.IsNullOrWhiteSpace(configured))
+            return configured;
+
+        var bundledRelative = configuration["FfmpegBundledPath"]
+            ?? Path.Combine("Assets", "ffmpeg", PlatformId(), OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
+        var candidates = new[]
+        {
+            Path.GetFullPath(Path.Combine(environment.ContentRootPath, bundledRelative)),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, bundledRelative))
+        };
+        foreach (var candidate in candidates)
+        {
+            if (!File.Exists(candidate)) continue;
+            if (!OperatingSystem.IsWindows())
+            {
+                try
+                {
+                    var mode = File.GetUnixFileMode(candidate);
+                    var execute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+                    if ((mode & execute) != execute) File.SetUnixFileMode(candidate, mode | execute);
+                }
+                catch
+                {
+                }
+            }
+            return candidate;
+        }
+
+        return "ffmpeg";
+    }
+
+    private static string PlatformId()
+    {
+        var os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : OperatingSystem.IsLinux() ? "linux" : "unknown";
+        var arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
+        {
+            System.Runtime.InteropServices.Architecture.X64 => "x64",
+            System.Runtime.InteropServices.Architecture.Arm64 => "arm64",
+            System.Runtime.InteropServices.Architecture.X86 => "x86",
+            System.Runtime.InteropServices.Architecture.Arm => "arm",
+            _ => "unknown"
+        };
+        return $"{os}-{arch}";
     }
 
     public TrailerPlan GetPlan(LocaleData locale, ulong seed, int index)
@@ -85,7 +133,6 @@ public sealed class TrailerService
         if (File.Exists(finalPath))
             return Task.FromResult(finalPath);
 
-        _jobs.TryRemove(key, out _);
         var lazy = _jobs.GetOrAdd(key, _ => new Lazy<Task<string>>(() => EncodeAsync(locale, seed, index, key, finalPath),
             LazyThreadSafetyMode.ExecutionAndPublication));
         return AwaitJobAsync(key, lazy);
@@ -97,10 +144,9 @@ public sealed class TrailerService
         {
             return await lazy.Value;
         }
-        catch
+        finally
         {
             _jobs.TryRemove(new KeyValuePair<string, Lazy<Task<string>>>(key, lazy));
-            throw;
         }
     }
 
