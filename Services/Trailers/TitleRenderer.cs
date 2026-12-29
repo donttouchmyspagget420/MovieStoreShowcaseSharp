@@ -98,7 +98,7 @@ internal static class TitleRenderer
         };
         for (var i = 0; i < text.Length; i++)
         {
-            canvas.DrawText(text.Substring(i, 1), cx, y, font, paint);
+            canvas.DrawText(text.Substring(i, 1), cx, y, SKTextAlign.Left, font, paint);
             cx += widths[i] + tracking;
         }
         return total;
@@ -464,14 +464,15 @@ internal static class TitleRenderer
         using var diamond = new SKPaint { Color = A(SKColors.White, alpha * 0.9f), IsAntialias = true };
         foreach (var dy in new[] { topY + 0.9f, bottomY + 0.9f })
         {
-            using var path = new SKPath();
+            using var path = new SKPathBuilder();
             var r = 5f * eased;
             path.MoveTo(CenterX, dy - r);
             path.LineTo(CenterX + r, dy);
             path.LineTo(CenterX, dy + r);
             path.LineTo(CenterX - r, dy);
             path.Close();
-            canvas.DrawPath(path, diamond);
+            using var builtPath = path.Detach();
+            canvas.DrawPath(builtPath, diamond);
         }
 
         for (var i = 0; i < lines.Count; i++)
@@ -509,11 +510,11 @@ internal static class TitleRenderer
                         Color = A(glow, 0.5f * wa),
                         MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 9f)
                     };
-                    canvas.DrawText(words[w], x, baselines[i] + oy, font, glowPaint);
+                    canvas.DrawText(words[w], x, baselines[i] + oy, SKTextAlign.Left, font, glowPaint);
                     using var shadowPaint = new SKPaint { IsAntialias = true, Color = new SKColor(0, 0, 0, (byte)(175 * wa)) };
-                    canvas.DrawText(words[w], x, baselines[i] + oy + 3f, font, shadowPaint);
+                    canvas.DrawText(words[w], x, baselines[i] + oy + 3f, SKTextAlign.Left, font, shadowPaint);
                     using var wpPaint = new SKPaint { Shader = shader, IsAntialias = true, Color = new SKColor(255, 255, 255, (byte)Math.Clamp(wa * 255f, 0f, 255f)) };
-                    canvas.DrawText(words[w], x, baselines[i] + oy, font, wpPaint);
+                    canvas.DrawText(words[w], x, baselines[i] + oy, SKTextAlign.Left, font, wpPaint);
                 }
                 x += widths[w] + spaceWidth;
                 wordIndex++;

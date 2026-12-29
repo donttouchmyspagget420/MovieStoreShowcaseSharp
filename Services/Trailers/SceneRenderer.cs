@@ -64,6 +64,18 @@ internal static class SceneRenderer
         }
     }
 
+    private static void DrawPath(SKCanvas c, SKPathBuilder builder, SKPaint paint)
+    {
+        using var path = builder.Detach();
+        c.DrawPath(path, paint);
+    }
+
+    private static void ClipPath(SKCanvas c, SKPathBuilder builder)
+    {
+        using var path = builder.Detach();
+        c.ClipPath(path);
+    }
+
     private static void FillGradient(SKCanvas c, SKRect rect, SKColor top, SKColor bottom)
     {
         using var shader = SKShader.CreateLinearGradient(
@@ -139,7 +151,7 @@ internal static class SceneRenderer
 
     private static void DrawRidge(SKCanvas c, float[] ridge, float topY, SKColor top, SKColor bottom, SKColor rim, float rimAlpha, float rimWidth = 1.6f)
     {
-        using var path = new SKPath();
+        using var path = new SKPathBuilder();
         var count = ridge.Length;
         path.MoveTo(-40, H + 40);
         path.LineTo(-40, ridge[0] * H + topY);
@@ -159,7 +171,7 @@ internal static class SceneRenderer
             new SKPoint(0, ridge.Min() * H + topY), new SKPoint(0, H),
             new[] { top, bottom }, new[] { 0f, 1f }, SKShaderTileMode.Clamp);
         using var paint = new SKPaint { Shader = fillShader, IsAntialias = true };
-        c.DrawPath(path, paint);
+        DrawPath(c, path, paint);
 
         using var rimPaint = new SKPaint
         {
@@ -168,7 +180,7 @@ internal static class SceneRenderer
             IsAntialias = true,
             Color = A(rim, rimAlpha)
         };
-        using var rimPath = new SKPath();
+        using var rimPath = new SKPathBuilder();
         rimPath.MoveTo(-40, ridge[0] * H + topY);
         for (var i = 1; i < count; i++)
         {
@@ -179,7 +191,7 @@ internal static class SceneRenderer
             rimPath.QuadTo(px, py, (px + x) / 2, (py + y) / 2);
         }
         rimPath.LineTo(W + 40, ridge[^1] * H + topY);
-        c.DrawPath(rimPath, rimPaint);
+        DrawPath(c, rimPath, rimPaint);
     }
 
     private static void DrawBirdsFlock(SKCanvas c, List<Particle> birds, Palette p, float time)
@@ -198,11 +210,11 @@ internal static class SceneRenderer
             var y = b.Y * H + MathF.Sin(time * 1.3f + b.B) * 7f;
             var flap = MathF.Sin(time * b.C + b.B) * (b.D * 0.55f);
             var span = b.D * 1.9f;
-            using var path = new SKPath();
+            using var path = new SKPathBuilder();
             path.MoveTo(x - span, y - flap);
             path.QuadTo(x - span * 0.45f, y - b.D * 0.7f, x, y);
             path.QuadTo(x + span * 0.45f, y - b.D * 0.7f, x + span, y - flap);
-            c.DrawPath(path, paint);
+            DrawPath(c, path, paint);
         }
     }
 
@@ -219,12 +231,12 @@ internal static class SceneRenderer
             var layerTop = top + height * 0.72f * (i / (float)layers) * 0.82f;
             var layerBottom = layerTop + height * 0.42f * (0.72f + 0.28f * f);
             var half = width * 0.5f * (0.42f + 0.62f * f);
-            using var path = new SKPath();
+            using var path = new SKPathBuilder();
             path.MoveTo(x, layerTop);
             path.LineTo(x + half, Math.Min(layerBottom, baseY + 2));
             path.LineTo(x - half, Math.Min(layerBottom, baseY + 2));
             path.Close();
-            c.DrawPath(path, paint);
+            DrawPath(c, path, paint);
         }
     }
 
@@ -302,7 +314,7 @@ internal static class SceneRenderer
         DrawSun(c, p, sunX, horizon - 34f, (float)s.P[2] * 0.95f, 0.95f);
         DrawClouds(c, s.Clouds, p, local, 0.8f);
 
-        using (var island = new SKPath())
+        using (var island = new SKPathBuilder())
         {
             var ridge = s.Ridges[0];
             float PeakY(float v, float centerX, float width, float amp) =>
@@ -317,7 +329,7 @@ internal static class SceneRenderer
             island.LineTo(W * 0.86f, horizon + 2);
             island.Close();
             using var islandPaint = new SKPaint { Color = Mix(p.Mid, p.Haze, 0.34f), IsAntialias = true };
-            c.DrawPath(island, islandPaint);
+            DrawPath(c, island, islandPaint);
         }
 
         using (var seaShader = SKShader.CreateLinearGradient(
@@ -366,26 +378,26 @@ internal static class SceneRenderer
             var boatY = horizon - 26f;
             using var boatPaint = new SKPaint { Color = A(p.Foreground, 0.88f), IsAntialias = true };
             using var sailPaint = new SKPaint { Color = A(Mix(p.Foreground, p.Accent, 0.25f), 0.82f), IsAntialias = true };
-            using var hull = new SKPath();
+            using var hull = new SKPathBuilder();
             hull.MoveTo(boatX - 22, boatY);
             hull.LineTo(boatX + 24, boatY);
             hull.LineTo(boatX + 16, boatY + 8);
             hull.LineTo(boatX - 15, boatY + 8);
             hull.Close();
-            c.DrawPath(hull, boatPaint);
+            DrawPath(c, hull, boatPaint);
             c.DrawRect(new SKRect(boatX - 1, boatY - 36, boatX + 1.5f, boatY), boatPaint);
-            using var sail = new SKPath();
+            using var sail = new SKPathBuilder();
             sail.MoveTo(boatX + 2, boatY - 34);
             sail.LineTo(boatX + 21, boatY - 4);
             sail.LineTo(boatX + 2, boatY - 4);
             sail.Close();
-            c.DrawPath(sail, sailPaint);
-            using var sail2 = new SKPath();
+            DrawPath(c, sail, sailPaint);
+            using var sail2 = new SKPathBuilder();
             sail2.MoveTo(boatX - 3, boatY - 28);
             sail2.LineTo(boatX - 17, boatY - 4);
             sail2.LineTo(boatX - 3, boatY - 4);
             sail2.Close();
-            c.DrawPath(sail2, sailPaint);
+            DrawPath(c, sail2, sailPaint);
         }
 
         DrawBirdsFlock(c, s.Birds, p, local);
@@ -562,13 +574,13 @@ internal static class SceneRenderer
                 rayPaint.Color = A(Mix(p.Sun, p.Haze, 0.3f), 0.05f + 0.06f * beat);
                 var x0 = sunX + (i - 1.5f) * 26;
                 var y0 = sunY + 10;
-                using var ray = new SKPath();
+                using var ray = new SKPathBuilder();
                 ray.MoveTo(x0 - 7, y0);
                 ray.LineTo(x0 + 7, y0);
                 ray.LineTo(W * 0.9f + spread * H, H);
                 ray.LineTo(W * 0.5f + spread * H, H);
                 ray.Close();
-                c.DrawPath(ray, rayPaint);
+                DrawPath(c, ray, rayPaint);
             }
         }
 
@@ -653,9 +665,9 @@ internal static class SceneRenderer
         using (var shadePaint = new SKPaint { Shader = shadeShader, IsAntialias = true })
         {
             c.Save();
-            using var clip = new SKPath();
+            using var clip = new SKPathBuilder();
             clip.AddCircle(planetX, planetY, radius);
-            c.ClipPath(clip);
+            ClipPath(c, clip);
             c.DrawCircle(planetX, planetY, radius * 1.02f, shadePaint);
             c.Restore();
         }
@@ -676,9 +688,9 @@ internal static class SceneRenderer
         if (ringed)
         {
             c.Save();
-            using var frontClip = new SKPath();
+            using var frontClip = new SKPathBuilder();
             frontClip.AddRect(new SKRect(planetX - W, planetY, planetX + W, planetY + W));
-            c.ClipPath(frontClip);
+            ClipPath(c, frontClip);
             c.RotateDegrees(-17f, planetX, planetY);
             using var ringPaint = new SKPaint
             {
@@ -726,7 +738,7 @@ internal static class SceneRenderer
         if (s.Ridges.Length > 0)
         {
             var ridge = s.Ridges[0];
-            using var path = new SKPath();
+            using var path = new SKPathBuilder();
             path.MoveTo(-40, H + 40);
             for (var i = 0; i < ridge.Length; i++)
             {
@@ -741,7 +753,7 @@ internal static class SceneRenderer
                 new SKPoint(0, H * 0.84f), new SKPoint(0, H + 20),
                 new[] { Mix(p.Foreground, p.Mid, 0.3f), p.Foreground }, new[] { 0f, 1f }, SKShaderTileMode.Clamp);
             using var ridgePaint = new SKPaint { Shader = ridgeShader, IsAntialias = true };
-            c.DrawPath(path, ridgePaint);
+            DrawPath(c, path, ridgePaint);
 
             using var crest = new SKPaint
             {
@@ -750,7 +762,7 @@ internal static class SceneRenderer
                 IsAntialias = true,
                 Color = A(Mix(p.Haze, p.Sun, 0.4f), 0.42f)
             };
-            using var crestPath = new SKPath();
+            using var crestPath = new SKPathBuilder();
             for (var i = 0; i < ridge.Length; i++)
             {
                 var x = -40 + (W + 80) * i / (ridge.Length - 1);
@@ -758,7 +770,7 @@ internal static class SceneRenderer
                 if (i == 0) crestPath.MoveTo(x, y);
                 else crestPath.LineTo(x, y);
             }
-            c.DrawPath(crestPath, crest);
+            DrawPath(c, crestPath, crest);
         }
     }
 
@@ -884,22 +896,22 @@ internal static class SceneRenderer
         using (var buttePaint = new SKPaint { IsAntialias = true, Color = Mix(p.Mid, p.Haze, 0.24f) })
         {
             var bx = (float)(s.P[0] * 0.5 + 0.12 + (s.Variant % 5) * 0.07) * W;
-            using var butte = new SKPath();
+            using var butte = new SKPathBuilder();
             butte.MoveTo(bx - 76, H * 0.7f);
             butte.LineTo(bx - 58, H * 0.56f);
             butte.LineTo(bx - 22, H * 0.55f);
             butte.LineTo(bx - 4, H * 0.66f);
             butte.LineTo(bx + 58, H * 0.7f);
             butte.Close();
-            c.DrawPath(butte, buttePaint);
-            using var butte2 = new SKPath();
+            DrawPath(c, butte, buttePaint);
+            using var butte2 = new SKPathBuilder();
             var bx2 = bx + 190;
             butte2.MoveTo(bx2 - 50, H * 0.7f);
             butte2.LineTo(bx2 - 34, H * 0.6f);
             butte2.LineTo(bx2 + 22, H * 0.6f);
             butte2.LineTo(bx2 + 44, H * 0.7f);
             butte2.Close();
-            c.DrawPath(butte2, buttePaint);
+            DrawPath(c, butte2, buttePaint);
         }
 
         for (var i = 0; i < s.Ridges.Length; i++)
@@ -999,7 +1011,7 @@ internal static class SceneRenderer
         float HeightAt(float x) =>
             height * (0.72f + 0.28f * MathF.Sin(x / W * Tau * 1.6f + local * 0.35f + phaseOffset * 2f));
 
-        using var ribbon = new SKPath();
+        using var ribbon = new SKPathBuilder();
         const int steps = 34;
         ribbon.MoveTo(-30, TopY(-30));
         for (var i = 1; i <= steps; i++)
@@ -1019,7 +1031,7 @@ internal static class SceneRenderer
             new[] { A(color, 0.05f), A(color, 0.5f), A(secondary, 0.34f), A(color, 0f) },
             new[] { 0f, 0.38f, 0.72f, 1f }, SKShaderTileMode.Clamp))
         using (var paint = new SKPaint { Shader = shader, IsAntialias = true })
-            c.DrawPath(ribbon, paint);
+            DrawPath(c, ribbon, paint);
 
         using (var edgeShader = SKShader.CreateLinearGradient(
             new SKPoint(0, baseY - amp), new SKPoint(0, baseY + height * 0.5f),
@@ -1027,7 +1039,7 @@ internal static class SceneRenderer
             new[] { 0f, 0.42f, 1f }, SKShaderTileMode.Clamp))
         using (var edgePaint = new SKPaint { Shader = edgeShader, IsAntialias = true })
         {
-            using var edge = new SKPath();
+            using var edge = new SKPathBuilder();
             edge.MoveTo(-30, TopY(-30));
             for (var i = 1; i <= steps; i++)
             {
@@ -1040,7 +1052,7 @@ internal static class SceneRenderer
                 edge.LineTo(x, TopY(x) + 5f);
             }
             edge.Close();
-            c.DrawPath(edge, edgePaint);
+            DrawPath(c, edge, edgePaint);
         }
 
         using var rayPaint = new SKPaint { IsAntialias = true, StrokeCap = SKStrokeCap.Round };
