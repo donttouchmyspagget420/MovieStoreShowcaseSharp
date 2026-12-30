@@ -171,13 +171,14 @@ public sealed class TrailerRenderer : IDisposable
         if (_resources.Images is { Count: > 0 } images &&
             scene.ImageIndex >= 0 &&
             scene.ImageIndex < images.Count &&
-            scene.ImageIndex < _plan.Images.Count)
+            scene.ImageIndex < _plan.Images.Count &&
+            images[scene.ImageIndex] is { } image)
         {
             GeneratedSceneRenderer.Draw(
                 canvas,
                 scene,
                 time,
-                images[scene.ImageIndex],
+                image,
                 _plan.Images[scene.ImageIndex].Grade,
                 applyColorGrade: !_resources.ImagesAreGraded);
             return;

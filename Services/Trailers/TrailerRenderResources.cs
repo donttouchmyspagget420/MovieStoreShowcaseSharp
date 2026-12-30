@@ -13,7 +13,7 @@ internal sealed class TrailerRenderResources : IDisposable
         TypefaceSet fonts,
         SKImage vignette,
         SKImage[] grain,
-        IReadOnlyList<SKImage>? images,
+        IReadOnlyList<SKImage?>? images,
         bool imagesAreGraded)
     {
         Fonts = fonts;
@@ -25,25 +25,35 @@ internal sealed class TrailerRenderResources : IDisposable
 
     public TypefaceSet Fonts { get; }
     public SKImage Vignette { get; }
-    public IReadOnlyList<SKImage>? Images { get; }
+    public IReadOnlyList<SKImage?>? Images { get; }
     public bool ImagesAreGraded { get; }
 
-    public static TrailerRenderResources Create(TrailerPlan plan, string fontsDirectory, IReadOnlyList<SKImage>? images)
+    public static TrailerRenderResources Create(TrailerPlan plan, string fontsDirectory, IReadOnlyList<SKImage?>? images)
     {
         var fonts = new TypefaceSet(fontsDirectory);
         SKImage? vignette = null;
         var grain = Array.Empty<SKImage>();
-        var prepared = new List<SKImage>();
+        SKImage?[]? prepared = null;
         try
         {
             vignette = CreateVignette(plan.VignetteAlpha);
             grain = CreateGrain(plan.TrailerSeed);
             if (images is { Count: > 0 })
             {
-                for (var i = 0; i < images.Count; i++)
+                var needed = new HashSet<int>();
+                foreach (var scene in plan.Scenes)
                 {
-                    var grade = i < plan.Images.Count ? plan.Images[i].Grade : null;
-                    prepared.Add(GeneratedSceneRenderer.PrepareImage(images[i], grade));
+                    if (scene.ImageIndex >= 0 && scene.ImageIndex < images.Count && scene.ImageIndex < plan.Images.Count)
+                        needed.Add(scene.ImageIndex);
+                }
+                if (needed.Count > 0)
+                {
+                    prepared = new SKImage?[images.Count];
+                    foreach (var i in needed)
+                    {
+                        if (images[i] is { } source)
+                            prepared[i] = GeneratedSceneRenderer.PrepareImage(source, plan.Images[i].Grade);
+                    }
                 }
             }
 
@@ -51,15 +61,16 @@ internal sealed class TrailerRenderResources : IDisposable
                 fonts,
                 vignette,
                 grain,
-                prepared.Count > 0 ? prepared : null,
-                prepared.Count > 0);
+                prepared,
+                prepared is not null);
         }
         catch
         {
             fonts.Dispose();
             vignette?.Dispose();
             foreach (var image in grain) image.Dispose();
-            foreach (var image in prepared) image.Dispose();
+            if (prepared is not null)
+                foreach (var image in prepared) image?.Dispose();
             throw;
         }
     }
@@ -127,6 +138,6 @@ internal sealed class TrailerRenderResources : IDisposable
         Vignette.Dispose();
         foreach (var image in _grain) image.Dispose();
         if (Images is not null)
-            foreach (var image in Images) image.Dispose();
+            foreach (var image in Images) image?.Dispose();
     }
 }

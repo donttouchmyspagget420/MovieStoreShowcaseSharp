@@ -125,7 +125,7 @@ public sealed class TrailerService
         if (at.HasValue)
         {
             var currentPlan = GetPlan(locale, seed, index);
-            using var currentImages = await _images.GetImagesAsync(currentPlan);
+            using var currentImages = await _images.GetImagesAsync(currentPlan, includeUnused: false);
             using var currentResources = TrailerRenderResources.Create(currentPlan, _fontsDirectory, currentImages.Images);
             return RenderFrameJpeg(currentPlan, at.Value, currentResources);
         }
@@ -144,7 +144,7 @@ public sealed class TrailerService
 
             Directory.CreateDirectory(_cacheDirectory);
             var plan = GetPlan(locale, seed, index);
-            using var images = await _images.GetImagesAsync(plan);
+            using var images = await _images.GetImagesAsync(plan, includeUnused: false);
             using var resources = TrailerRenderResources.Create(plan, _fontsDirectory, images.Images);
             var bytes = RenderFrameJpeg(plan, plan.FrameTime, resources);
             var temp = $"{path}.{Guid.NewGuid():N}.tmp";
@@ -375,7 +375,7 @@ public sealed class TrailerService
     {
         var core = _movies.GetCore(locale, seed, index);
         var trailerSeed = _movies.GetTrailerSeed(core);
-        return $"v5-{_images.BackendKey}-{trailerSeed:x16}";
+        return $"v6-{_images.BackendKey}-{trailerSeed:x16}";
     }
 
     private sealed class RenderWorker : IDisposable
