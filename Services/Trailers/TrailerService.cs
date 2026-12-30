@@ -34,7 +34,6 @@ public sealed class TrailerService
         _cacheDirectory = string.IsNullOrWhiteSpace(cacheConfigured)
             ? Path.Combine(Path.GetTempPath(), "moviestore-showcase-trailers")
             : Path.GetFullPath(Path.Combine(environment.ContentRootPath, cacheConfigured));
-        Directory.CreateDirectory(_cacheDirectory);
 
         _ffmpegPath = ResolveFfmpeg(configuration, environment);
         _encodeSlots = new SemaphoreSlim(Math.Clamp(Environment.ProcessorCount / 4, 1, 3));
@@ -96,12 +95,39 @@ public sealed class TrailerService
 
     public async Task<byte[]> GetFrameJpegAsync(LocaleData locale, ulong seed, int index, double? at = null)
     {
+        try
+        {
+            return await GetFrameJpegCoreAsync(locale, seed, index, at);
+        }
+        catch (TrailerFailureException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogError(ex, "Failed to access the trailer frame cache");
+            throw TrailerFailureException.Create(TrailerErrorCodes.CacheError, ex, providerMessage: Trim(ex.Message, 300));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to render trailer frame for seed {Seed} index {Index}", seed, index);
+            throw TrailerFailureException.Create(TrailerErrorCodes.RenderFailed, ex, providerMessage: Trim(ex.Message, 300));
+        }
+    }
+
+    private async Task<byte[]> GetFrameJpegCoreAsync(LocaleData locale, ulong seed, int index, double? at)
+    {
         index = Math.Max(1, index);
         if (at.HasValue)
         {
             var currentPlan = GetPlan(locale, seed, index);
             using var currentImages = await _images.GetImagesAsync(currentPlan);
-            return RenderFrameJpeg(currentPlan, at.Value, currentImages.Images);
+            using var currentResources = TrailerRenderResources.Create(currentPlan, _fontsDirectory, currentImages.Images);
+            return RenderFrameJpeg(currentPlan, at.Value, currentResources);
         }
 
         var key = CacheKey(locale, seed, index);
@@ -119,10 +145,18 @@ public sealed class TrailerService
             Directory.CreateDirectory(_cacheDirectory);
             var plan = GetPlan(locale, seed, index);
             using var images = await _images.GetImagesAsync(plan);
-            var bytes = RenderFrameJpeg(plan, plan.FrameTime, images.Images);
+            using var resources = TrailerRenderResources.Create(plan, _fontsDirectory, images.Images);
+            var bytes = RenderFrameJpeg(plan, plan.FrameTime, resources);
             var temp = $"{path}.{Guid.NewGuid():N}.tmp";
-            await File.WriteAllBytesAsync(temp, bytes);
-            File.Move(temp, path, true);
+            try
+            {
+                await File.WriteAllBytesAsync(temp, bytes);
+                File.Move(temp, path, true);
+            }
+            finally
+            {
+                TryDelete(temp);
+            }
             return bytes;
         }
         finally
@@ -159,8 +193,35 @@ public sealed class TrailerService
 
     private async Task<string> EncodeAsync(LocaleData locale, ulong seed, int index, string key, string finalPath)
     {
+        try
+        {
+            return await EncodeCoreAsync(locale, seed, index, key, finalPath);
+        }
+        catch (TrailerFailureException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogError(ex, "Failed to access the trailer cache for {Key}", key);
+            throw TrailerFailureException.Create(TrailerErrorCodes.CacheError, ex, providerMessage: Trim(ex.Message, 300));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to render trailer {Key}", key);
+            throw TrailerFailureException.Create(TrailerErrorCodes.RenderFailed, ex, providerMessage: Trim(ex.Message, 300));
+        }
+    }
+
+    private async Task<string> EncodeCoreAsync(LocaleData locale, ulong seed, int index, string key, string finalPath)
+    {
         var plan = GetPlan(locale, seed, index);
         using var images = await _images.GetImagesAsync(plan);
+        using var resources = TrailerRenderResources.Create(plan, _fontsDirectory, images.Images);
         await _encodeSlots.WaitAsync();
         try
         {
@@ -183,7 +244,9 @@ public sealed class TrailerService
                     "-i", "pipe:0",
                     "-i", wavPath,
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                    "-pix_fmt", "yuv420p", "-profile:v", "main", "-threads", "2",
+                    "-x264-params", "me=dia:subme=1",
+                    "-pix_fmt", "yuv420p", "-profile:v", "main",
+                    "-threads", "1",
                     "-c:a", "aac", "-b:a", "128k", "-ar", "44100",
                     "-movflags", "+faststart", "-shortest",
                     tempOutput
@@ -199,24 +262,24 @@ public sealed class TrailerService
                 };
                 foreach (var arg in args) startInfo.ArgumentList.Add(arg);
 
-                using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start ffmpeg.");
+                using var process = StartFfmpeg(startInfo);
                 var stdoutTask = process.StandardOutput.ReadToEndAsync();
                 var stderrTask = process.StandardError.ReadToEndAsync();
 
                 try
                 {
                     var stdin = process.StandardInput.BaseStream;
-                    var workerCount = Math.Clamp(Environment.ProcessorCount / 2, 2, 4);
+                    var workerCount = Math.Clamp((Environment.ProcessorCount + 1) / 2, 1, 4);
                     var frameBytes = TrailerPlan.Width * TrailerPlan.Height * 4;
                     var slots = new byte[workerCount][];
                     var workers = new RenderWorker[workerCount];
-                    for (var i = 0; i < workerCount; i++)
-                    {
-                        slots[i] = new byte[frameBytes];
-                        workers[i] = new RenderWorker(plan, _fontsDirectory, images.Images);
-                    }
                     try
                     {
+                        for (var i = 0; i < workerCount; i++)
+                        {
+                            slots[i] = new byte[frameBytes];
+                            workers[i] = new RenderWorker(plan, resources);
+                        }
                         var options = new ParallelOptions { MaxDegreeOfParallelism = workerCount };
                         for (var frameStart = 0; frameStart < plan.FrameCount; frameStart += workerCount)
                         {
@@ -236,24 +299,36 @@ public sealed class TrailerService
                     }
                     finally
                     {
-                        foreach (var worker in workers) worker.Dispose();
+                        foreach (var worker in workers) worker?.Dispose();
                     }
                     await stdin.FlushAsync();
                     process.StandardInput.Close();
                 }
-                catch
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    try { if (!process.HasExited) process.Kill(true); } catch { }
+                    var hadExited = false;
+                    try { hadExited = process.HasExited; } catch { }
+                    try { if (!hadExited) process.Kill(true); } catch { }
+                    try { await process.WaitForExitAsync(); } catch { }
                     var error = await stderrTask;
-                    _logger.LogError("Trailer encode failed: {Error}", error);
-                    throw new InvalidOperationException("Trailer encode failed: " + error);
+                    await stdoutTask;
+                    var detail = string.IsNullOrWhiteSpace(error) ? ex.Message : error;
+                    var failureCode = hadExited || ex is IOException
+                        ? TrailerErrorCodes.EncodeFailed
+                        : TrailerErrorCodes.RenderFailed;
+                    _logger.LogError(ex, "Trailer encoding failed for {Key}: {Error}", key, Trim(detail, 600));
+                    throw TrailerFailureException.Create(failureCode, ex, providerMessage: Trim(detail, 600));
                 }
 
                 await process.WaitForExitAsync();
                 await stdoutTask;
                 var stderr = await stderrTask;
                 if (process.ExitCode != 0)
-                    throw new InvalidOperationException($"ffmpeg exited with code {process.ExitCode}: {stderr}");
+                {
+                    var detail = $"ffmpeg exited with code {process.ExitCode}: {stderr}";
+                    _logger.LogError("Trailer encode failed for {Key}: {Error}", key, Trim(detail, 600));
+                    throw TrailerFailureException.Create(TrailerErrorCodes.EncodeFailed, providerMessage: Trim(detail, 600));
+                }
 
                 File.Move(tempOutput, finalPath, true);
                 _logger.LogInformation("Encoded trailer {Key} ({Frames} frames, {Seconds:0.0}s)", key, plan.FrameCount, plan.Duration);
@@ -271,11 +346,23 @@ public sealed class TrailerService
         }
     }
 
-    private byte[] RenderFrameJpeg(TrailerPlan plan, double at, IReadOnlyList<SKImage>? images)
+    private static Process StartFfmpeg(ProcessStartInfo startInfo)
+    {
+        try
+        {
+            return Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start ffmpeg.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw TrailerFailureException.Create(TrailerErrorCodes.EncodeFailed, ex, providerMessage: Trim(ex.Message, 300));
+        }
+    }
+
+    private byte[] RenderFrameJpeg(TrailerPlan plan, double at, TrailerRenderResources resources)
     {
         var time = Math.Clamp(at, 0, Math.Max(0, plan.Duration - 1.0 / TrailerPlan.Fps));
         var frameIndex = (int)Math.Clamp(Math.Round(time * TrailerPlan.Fps), 0, plan.FrameCount - 1);
-        using var renderer = new TrailerRenderer(plan, _fontsDirectory, images);
+        using var renderer = new TrailerRenderer(plan, resources, false);
         using var bitmap = new SKBitmap(new SKImageInfo(TrailerPlan.Width, TrailerPlan.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
         using var canvas = new SKCanvas(bitmap);
         renderer.RenderFrame(canvas, frameIndex);
@@ -297,9 +384,9 @@ public sealed class TrailerService
         private readonly SKBitmap _bitmap;
         private readonly SKCanvas _canvas;
 
-        public RenderWorker(TrailerPlan plan, string fontsDirectory, IReadOnlyList<SKImage>? images)
+        public RenderWorker(TrailerPlan plan, TrailerRenderResources resources)
         {
-            _renderer = new TrailerRenderer(plan, fontsDirectory, images);
+            _renderer = new TrailerRenderer(plan, resources, false);
             _bitmap = new SKBitmap(new SKImageInfo(TrailerPlan.Width, TrailerPlan.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
             _canvas = new SKCanvas(_bitmap);
         }
@@ -317,6 +404,12 @@ public sealed class TrailerService
             _bitmap.Dispose();
             _renderer.Dispose();
         }
+    }
+
+    private static string Trim(string value, int maxLength)
+    {
+        value = value.Trim();
+        return value.Length <= maxLength ? value : value[..maxLength] + "...";
     }
 
     private static void TryDelete(string path)

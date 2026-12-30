@@ -133,10 +133,23 @@ public sealed class TrailerImageService : IDisposable
 
             return new TrailerImageSet(images);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (TrailerFailureException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogError(ex, "Failed to access the trailer image cache for seed {Seed}", plan.TrailerSeed);
+            throw TrailerFailureException.Create(TrailerErrorCodes.CacheError, ex, providerMessage: Trim(ex.Message, 300));
+        }
+        catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to prepare generated trailer images for seed {Seed}", plan.TrailerSeed);
-            throw new InvalidOperationException("Trailer image generation failed: " + ex.Message, ex);
+            throw TrailerFailureException.Create(TrailerErrorCodes.ImageResponse, ex, providerMessage: Trim(ex.Message, 300));
         }
     }
 
@@ -154,11 +167,10 @@ public sealed class TrailerImageService : IDisposable
 
             Directory.CreateDirectory(_imagesDirectory);
             var bytes = await GenerateImageAsync(spec, cancellationToken);
-            using (var decoded = SKImage.FromEncodedData(bytes)
-                ?? throw new InvalidOperationException("Cloudflare Workers AI returned an undecodable image."))
+            using (var decoded = SKImage.FromEncodedData(bytes))
             {
-                if (decoded.Width <= 0 || decoded.Height <= 0)
-                    throw new InvalidOperationException("Cloudflare Workers AI returned an image with invalid dimensions.");
+                if (decoded is null || decoded.Width <= 0 || decoded.Height <= 0)
+                    throw TrailerFailureException.Create(TrailerErrorCodes.ImageResponse, providerMessage: "Cloudflare Workers AI returned an image that could not be decoded.");
             }
 
             var temp = $"{path}.{Guid.NewGuid():N}.tmp";
@@ -209,9 +221,9 @@ public sealed class TrailerImageService : IDisposable
 
     private async Task<byte[]> GenerateImageAsync(TrailerImageSpec spec, CancellationToken cancellationToken)
     {
+        TrailerFailureException? failure = null;
         for (var attempt = 1; attempt <= MaxAttempts; attempt++)
         {
-            string? failure = null;
             TimeSpan? retryDelay = null;
 
             await _requestSlots.WaitAsync(cancellationToken);
@@ -227,28 +239,133 @@ public sealed class TrailerImageService : IDisposable
 
                 var status = response.StatusCode;
                 var body = await response.Content.ReadAsStringAsync(cancellationToken);
-                failure = $"Cloudflare Workers AI returned {(int)status} {status}: {Trim(body, 600)}";
+                failure = CreateProviderFailure(status, body);
                 if (IsRetryable(status) && attempt < MaxAttempts)
                     retryDelay = RetryDelay(response, attempt);
             }
-            catch (HttpRequestException ex) when (attempt < MaxAttempts)
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
             {
-                failure = "Cloudflare Workers AI request failed: " + ex.Message;
-                retryDelay = TimeSpan.FromMilliseconds(700 * attempt);
+                failure = TrailerFailureException.Create(TrailerErrorCodes.ImageTimeout, ex, providerMessage: Trim(ex.Message, 300));
+            }
+            catch (HttpRequestException ex)
+            {
+                failure = TrailerFailureException.Create(TrailerErrorCodes.ImageNetwork, ex, providerMessage: Trim(ex.Message, 300));
+                if (attempt < MaxAttempts)
+                    retryDelay = TimeSpan.FromMilliseconds(700 * attempt);
             }
             finally
             {
                 _requestSlots.Release();
             }
 
-            if (retryDelay is null)
-                throw new InvalidOperationException(failure ?? "Cloudflare Workers AI request failed.");
+            if (retryDelay is null || attempt == MaxAttempts)
+                throw failure;
 
-            _logger.LogWarning("{Failure}; retrying in {Delay:0.0}s (attempt {Attempt}/{Max})", failure, retryDelay.Value.TotalSeconds, attempt, MaxAttempts);
+            _logger.LogWarning("Cloudflare Workers AI request failed with {Code} (provider {ProviderCode}: {ProviderMessage}); retrying in {Delay:0.0}s (attempt {Attempt}/{Max})",
+                failure.Code, failure.ProviderCode ?? "none", failure.ProviderMessage ?? failure.Message, retryDelay.Value.TotalSeconds, attempt, MaxAttempts);
             await Task.Delay(retryDelay.Value, cancellationToken);
         }
 
-        throw new InvalidOperationException("Cloudflare Workers AI request failed.");
+        throw failure ?? TrailerFailureException.Create(TrailerErrorCodes.ImageProvider);
+    }
+
+    private static TrailerFailureException CreateProviderFailure(HttpStatusCode? status, string body)
+    {
+        var (providerCode, providerMessage) = ParseProviderErrors(body);
+        var messageText = providerMessage ?? body;
+        var lowered = messageText.ToLowerInvariant();
+        string code;
+
+        if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ||
+            providerCode == "10000" ||
+            lowered.Contains("authentication") ||
+            lowered.Contains("unauthorized") ||
+            lowered.Contains("invalid api token") ||
+            lowered.Contains("account not found"))
+        {
+            code = TrailerErrorCodes.ImageAuth;
+        }
+        else if (status is HttpStatusCode.TooManyRequests or HttpStatusCode.PaymentRequired ||
+                 lowered.Contains("rate limit") ||
+                 lowered.Contains("too many requests") ||
+                 lowered.Contains("quota") ||
+                 lowered.Contains("neuron") ||
+                 lowered.Contains("allocation"))
+        {
+            code = TrailerErrorCodes.ImageQuota;
+        }
+        else if (status is HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout)
+        {
+            code = TrailerErrorCodes.ImageTimeout;
+        }
+        else
+        {
+            code = TrailerErrorCodes.ImageProvider;
+        }
+
+        var detail = providerMessage ?? Trim(body, 600);
+        return TrailerFailureException.Create(
+            code,
+            upstreamStatus: status.HasValue ? (int)status.Value : null,
+            providerCode: providerCode,
+            providerMessage: string.IsNullOrWhiteSpace(detail) ? null : Trim(detail, 600));
+    }
+
+    private static (string? Code, string? Message) ParseProviderErrors(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return (null, null);
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            var root = document.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("errors", out var errors))
+            {
+                var codes = new List<string>();
+                var messages = new List<string>();
+                if (errors.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in errors.EnumerateArray())
+                        ReadProviderError(item, codes, messages);
+                }
+                else
+                {
+                    ReadProviderError(errors, codes, messages);
+                }
+
+                if (codes.Count > 0 || messages.Count > 0)
+                {
+                    return (
+                        codes.Count > 0 ? Trim(string.Join(", ", codes), 200) : null,
+                        messages.Count > 0 ? Trim(string.Join("; ", messages), 600) : null);
+                }
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return (null, null);
+    }
+
+    private static void ReadProviderError(JsonElement item, List<string> codes, List<string> messages)
+    {
+        if (item.ValueKind == JsonValueKind.Object)
+        {
+            if (item.TryGetProperty("code", out var code) && code.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+            {
+                var text = code.ValueKind == JsonValueKind.String ? code.GetString() : code.GetRawText();
+                if (!string.IsNullOrWhiteSpace(text)) codes.Add(text);
+            }
+            if (item.TryGetProperty("message", out var message) && message.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+            {
+                var text = message.ValueKind == JsonValueKind.String ? message.GetString() : message.GetRawText();
+                if (!string.IsNullOrWhiteSpace(text)) messages.Add(text);
+            }
+        }
+        else if (item.ValueKind == JsonValueKind.String)
+        {
+            var text = item.GetString();
+            if (!string.IsNullOrWhiteSpace(text)) messages.Add(text);
+        }
     }
 
     private HttpRequestMessage BuildRequest(TrailerImageSpec spec)
@@ -268,15 +385,21 @@ public sealed class TrailerImageService : IDisposable
 
     private static byte[] ExtractImage(byte[] payload)
     {
+        JsonDocument document;
         try
         {
-            using var document = JsonDocument.Parse(payload);
+            document = JsonDocument.Parse(payload);
+        }
+        catch (JsonException ex)
+        {
+            throw TrailerFailureException.Create(TrailerErrorCodes.ImageResponse, ex, providerMessage: "Cloudflare Workers AI returned invalid JSON.");
+        }
+
+        using (document)
+        {
             var root = document.RootElement;
             if (root.TryGetProperty("success", out var success) && success.ValueKind == JsonValueKind.False)
-            {
-                var errors = root.TryGetProperty("errors", out var errorElement) ? errorElement.GetRawText() : "unknown error";
-                throw new InvalidOperationException("Cloudflare Workers AI reported failure: " + Trim(errors, 600));
-            }
+                throw CreateProviderFailure(null, Encoding.UTF8.GetString(payload));
 
             string? base64 = null;
             if (root.TryGetProperty("result", out var result) &&
@@ -292,7 +415,7 @@ public sealed class TrailerImageService : IDisposable
             }
 
             if (string.IsNullOrWhiteSpace(base64))
-                throw new InvalidOperationException("Cloudflare Workers AI response did not contain an image.");
+                throw TrailerFailureException.Create(TrailerErrorCodes.ImageResponse, providerMessage: "Cloudflare Workers AI response did not contain an image.");
 
             base64 = base64.Trim();
             if (base64.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
@@ -308,16 +431,12 @@ public sealed class TrailerImageService : IDisposable
             }
             catch (FormatException ex)
             {
-                throw new InvalidOperationException("Cloudflare Workers AI returned invalid base64 image data.", ex);
+                throw TrailerFailureException.Create(TrailerErrorCodes.ImageResponse, ex, providerMessage: "Cloudflare Workers AI returned invalid base64 image data.");
             }
 
             if (bytes.Length == 0)
-                throw new InvalidOperationException("Cloudflare Workers AI returned an empty image.");
+                throw TrailerFailureException.Create(TrailerErrorCodes.ImageResponse, providerMessage: "Cloudflare Workers AI returned an empty image.");
             return bytes;
-        }
-        catch (JsonException ex)
-        {
-            throw new InvalidOperationException("Cloudflare Workers AI returned invalid JSON.", ex);
         }
     }
 

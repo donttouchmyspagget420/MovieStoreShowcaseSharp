@@ -8,18 +8,19 @@ public sealed class TrailerRenderer : IDisposable
     private const float H = TrailerPlan.Height;
 
     private readonly TrailerPlan _plan;
-    private readonly TypefaceSet _fonts;
-    private readonly IReadOnlyList<SKImage>? _images;
-    private readonly SKBitmap[] _grain;
-    private readonly SKBitmap _vignette;
+    private readonly TrailerRenderResources _resources;
+    private readonly bool _ownsResources;
 
     public TrailerRenderer(TrailerPlan plan, string fontsDirectory, IReadOnlyList<SKImage>? images = null)
+        : this(plan, TrailerRenderResources.Create(plan, fontsDirectory, images), true)
+    {
+    }
+
+    internal TrailerRenderer(TrailerPlan plan, TrailerRenderResources resources, bool ownsResources)
     {
         _plan = plan;
-        _fonts = new TypefaceSet(fontsDirectory);
-        _images = images;
-        _grain = CreateGrain(plan.TrailerSeed);
-        _vignette = CreateVignette(plan.VignetteAlpha);
+        _resources = resources;
+        _ownsResources = ownsResources;
     }
 
     public TrailerPlan Plan => _plan;
@@ -32,7 +33,7 @@ public sealed class TrailerRenderer : IDisposable
         RenderScenes(canvas, time);
         DrawTint(canvas);
         DrawVignette(canvas);
-        TitleRenderer.Draw(canvas, _plan, time, _fonts);
+        TitleRenderer.Draw(canvas, _plan, time, _resources.Fonts);
         DrawLetterbox(canvas);
         DrawGrain(canvas, frameIndex);
     }
@@ -167,12 +168,18 @@ public sealed class TrailerRenderer : IDisposable
 
     private void DrawScene(SKCanvas canvas, ScenePlan scene, double time)
     {
-        if (_images is { Count: > 0 } &&
+        if (_resources.Images is { Count: > 0 } images &&
             scene.ImageIndex >= 0 &&
-            scene.ImageIndex < _images.Count &&
+            scene.ImageIndex < images.Count &&
             scene.ImageIndex < _plan.Images.Count)
         {
-            GeneratedSceneRenderer.Draw(canvas, scene, time, _images[scene.ImageIndex], _plan.Images[scene.ImageIndex].Grade);
+            GeneratedSceneRenderer.Draw(
+                canvas,
+                scene,
+                time,
+                images[scene.ImageIndex],
+                _plan.Images[scene.ImageIndex].Grade,
+                applyColorGrade: !_resources.ImagesAreGraded);
             return;
         }
 
@@ -198,26 +205,7 @@ public sealed class TrailerRenderer : IDisposable
     private void DrawVignette(SKCanvas canvas)
     {
         using var paint = new SKPaint();
-        canvas.DrawBitmap(_vignette, new SKRect(0, 0, W, H), new SKSamplingOptions(SKFilterMode.Nearest), paint);
-    }
-
-    private static SKBitmap CreateVignette(byte alpha)
-    {
-        var bitmap = new SKBitmap(new SKImageInfo((int)W, (int)H, SKColorType.Bgra8888, SKAlphaType.Premul));
-        using var canvas = new SKCanvas(bitmap);
-        using var shader = SKShader.CreateRadialGradient(
-            new SKPoint(W / 2, H / 2), W * 0.62f,
-            new[]
-            {
-                new SKColor(0, 0, 0, 0),
-                new SKColor(0, 0, 0, (byte)(alpha * 0.25f)),
-                new SKColor(0, 0, 0, alpha)
-            },
-            new[] { 0.45f, 0.75f, 1f }, SKShaderTileMode.Clamp);
-        using var paint = new SKPaint { Shader = shader };
-        canvas.DrawRect(new SKRect(0, 0, W, H), paint);
-        canvas.Flush();
-        return bitmap;
+        canvas.DrawImage(_resources.Vignette, new SKRect(0, 0, W, H), new SKSamplingOptions(SKFilterMode.Nearest), paint);
     }
 
     private static void DrawLetterbox(SKCanvas canvas)
@@ -231,7 +219,7 @@ public sealed class TrailerRenderer : IDisposable
     private void DrawGrain(SKCanvas canvas, int frameIndex)
     {
         var bar = (H - W / TrailerPlan.LetterboxAspect) / 2f;
-        var bitmap = _grain[Math.Abs(frameIndex) % _grain.Length];
+        var bitmap = _resources.Grain(frameIndex);
         using var paint = new SKPaint();
         var sampling = new SKSamplingOptions(SKFilterMode.Nearest);
         canvas.Save();
@@ -241,40 +229,12 @@ public sealed class TrailerRenderer : IDisposable
             canvas.Translate(W, 0);
             canvas.Scale(-1, 1);
         }
-        canvas.DrawBitmap(bitmap, new SKRect(0, 0, W, H), sampling, paint);
+        canvas.DrawImage(bitmap, new SKRect(0, 0, W, H), sampling, paint);
         canvas.Restore();
-    }
-
-    private static SKBitmap[] CreateGrain(ulong seed)
-    {
-        const int width = 480;
-        const int height = 270;
-        var rng = new DeterministicRandom(seed ^ 0xA5A5_5A5A_1234_9876UL);
-        var pixelCount = width * height * 4;
-        var result = new SKBitmap[3];
-        for (var k = 0; k < result.Length; k++)
-        {
-            var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
-            var span = bitmap.GetPixelSpan();
-            for (var i = 0; i < pixelCount; i += 4)
-            {
-                var n = rng.NextDouble() * 2 - 1;
-                var alpha = (byte)(Math.Abs(n) * 14);
-                var shade = n > 0 ? alpha : (byte)0;
-                span[i] = shade;
-                span[i + 1] = shade;
-                span[i + 2] = shade;
-                span[i + 3] = alpha;
-            }
-            result[k] = bitmap;
-        }
-        return result;
     }
 
     public void Dispose()
     {
-        _fonts.Dispose();
-        _vignette.Dispose();
-        foreach (var bitmap in _grain) bitmap.Dispose();
+        if (_ownsResources) _resources.Dispose();
     }
 }

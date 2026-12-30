@@ -7,7 +7,7 @@ internal static class GeneratedSceneRenderer
     private const float W = TrailerPlan.Width;
     private const float H = TrailerPlan.Height;
 
-    public static void Draw(SKCanvas canvas, ScenePlan scene, double time, SKImage image, ImageGradePlan? grade)
+    public static void Draw(SKCanvas canvas, ScenePlan scene, double time, SKImage image, ImageGradePlan? grade, bool applyColorGrade = true)
     {
         var progress = (float)Math.Clamp((time - scene.Start) / Math.Max(0.001, scene.End - scene.Start), 0, 1);
         var local = (float)(time - scene.Start);
@@ -15,7 +15,7 @@ internal static class GeneratedSceneRenderer
         var panX = (float)(scene.PanXStart + (scene.PanXEnd - scene.PanXStart) * progress) * W;
         var panY = (float)(scene.PanYStart + (scene.PanYEnd - scene.PanYStart) * progress) * H;
 
-        using var filter = CreateColorFilter(grade);
+        using var filter = applyColorGrade ? CreateColorFilter(grade) : null;
         using var paint = new SKPaint
         {
             IsAntialias = true,
@@ -36,6 +36,18 @@ internal static class GeneratedSceneRenderer
         canvas.Restore();
 
         DrawOverlays(canvas, grade, local);
+    }
+
+    public static SKImage PrepareImage(SKImage source, ImageGradePlan? grade)
+    {
+        var info = new SKImageInfo(source.Width, source.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var bitmap = new SKBitmap(info);
+        using var canvas = new SKCanvas(bitmap);
+        using var filter = CreateColorFilter(grade);
+        using var paint = new SKPaint { ColorFilter = filter };
+        canvas.DrawImage(source, 0, 0, new SKSamplingOptions(SKFilterMode.Nearest), paint);
+        canvas.Flush();
+        return SKImage.FromPixelCopy(info, bitmap.GetPixels(), bitmap.RowBytes);
     }
 
     private static SKColorFilter? CreateColorFilter(ImageGradePlan? grade)
