@@ -184,6 +184,53 @@ tbody tr.data-row:hover {
   color: #c00;
 }
 
+.error-panel {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid #d9a3a3;
+  border-left: 3px solid #c00;
+  background: #fff7f7;
+  font-size: 13px;
+  max-width: 560px;
+}
+
+.error-title {
+  color: #a00;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.error-fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 3px 10px;
+  margin: 0;
+}
+
+.error-fields dt {
+  color: #666;
+}
+
+.error-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.error-code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  background: #f1e3e3;
+  padding: 1px 4px;
+}
+
+.error-detail {
+  color: #555;
+}
+
+.error-panel .error-retry {
+  margin-top: 8px;
+}
+
 .gallery-sentinel {
   height: 24px;
 }

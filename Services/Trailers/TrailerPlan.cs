@@ -84,6 +84,35 @@ public struct Tree
     public int Layer;
 }
 
+public sealed class ImageGradePlan
+{
+    public float Saturation = 1f;
+    public float Contrast = 1f;
+    public float Brightness;
+    public float RedScale = 1f;
+    public float GreenScale = 1f;
+    public float BlueScale = 1f;
+    public SKColor TintColor;
+    public byte TintAlpha;
+    public int OverlayStyle;
+    public SKColor OverlayStart;
+    public SKColor OverlayEnd;
+    public byte OverlayAlpha;
+    public float OverlayX = 0.5f;
+    public float OverlayY = 0.5f;
+    public float OverlayScale = 0.75f;
+}
+
+public sealed class TrailerImageSpec
+{
+    public int Index;
+    public int Seed;
+    public string Prompt = "";
+    public string SceneKey = "";
+    public SceneType Scene;
+    public ImageGradePlan Grade = new();
+}
+
 public sealed class ScenePlan
 {
     public SceneType Type;
@@ -98,6 +127,7 @@ public sealed class ScenePlan
     public double PanYEnd;
     public double[] P = new double[8];
     public int Variant;
+    public int ImageIndex = -1;
     public float[][] Ridges = Array.Empty<float[]>();
     public List<Building> Buildings = new();
     public List<Star> Stars = new();
@@ -141,6 +171,9 @@ public sealed class TrailerPlan
     public string Title = "";
     public List<string> Actors = new();
     public string Kind = "movie";
+    public string Genre = "";
+    public int Year;
+    public string LocaleCode = "";
     public string Tagline = "";
     public string ReleaseLine = "";
     public string StarringLabel = "";
@@ -157,6 +190,7 @@ public sealed class TrailerPlan
     public int ActorsLayout;
     public int ReleaseStyle;
     public List<ScenePlan> Scenes = new();
+    public List<TrailerImageSpec> Images = new();
     public List<TransitionPlan> Transitions = new();
     public AudioPlan Audio = new();
     public SKColor Tint;

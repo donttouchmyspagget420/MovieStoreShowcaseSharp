@@ -35,6 +35,86 @@ function el(tag, className, text) {
   return node;
 }
 
+function hasUi(key) {
+  return state.locale?.ui?.[key] !== undefined;
+}
+
+async function readErrorResponse(response) {
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {}
+  const raw = payload?.error && typeof payload.error === "object" ? payload.error : payload;
+  return {
+    code: typeof raw?.code === "string" && raw.code ? raw.code : "UNKNOWN_ERROR",
+    message: typeof raw?.message === "string" && raw.message ? raw.message : null,
+    action: typeof raw?.action === "string" && raw.action ? raw.action : null,
+    upstreamStatus: Number.isInteger(raw?.upstreamStatus) ? raw.upstreamStatus : null,
+    providerCode: raw?.providerCode != null && raw.providerCode !== "" ? String(raw.providerCode) : null,
+    providerMessage: typeof raw?.providerMessage === "string" && raw.providerMessage ? raw.providerMessage : null,
+  };
+}
+
+function localizedError(error) {
+  const code = typeof error?.code === "string" && error.code ? error.code : "UNKNOWN_ERROR";
+  const messageKey = `error_${code}_message`;
+  const actionKey = `error_${code}_action`;
+  return {
+    code,
+    message: hasUi(messageKey) ? ui(messageKey) : error?.message || ui("error"),
+    action: hasUi(actionKey) ? ui(actionKey) : error?.action || ui("error"),
+    upstreamStatus: Number.isInteger(error?.upstreamStatus) ? error.upstreamStatus : null,
+    providerCode: error?.providerCode != null && error.providerCode !== "" ? String(error.providerCode) : null,
+    providerMessage: typeof error?.providerMessage === "string" && error.providerMessage ? error.providerMessage : null,
+  };
+}
+
+function createErrorPanel(error, onRetry) {
+  const data = localizedError(error);
+  const panel = el("div", "error-panel");
+  panel.setAttribute("role", "alert");
+  panel.append(el("div", "error-title", ui("error")));
+
+  const fields = el("dl", "error-fields");
+  fields.append(el("dt", "", ui("errorCode")));
+  const codeCell = el("dd");
+  codeCell.append(el("code", "error-code", data.code));
+  fields.append(codeCell);
+  fields.append(el("dt", "", ui("errorMessage")), el("dd", "", data.message));
+  fields.append(el("dt", "", ui("errorAction")), el("dd", "", data.action));
+
+  const detailParts = [];
+  if (data.providerCode) detailParts.push(fmt(ui("errorProviderCodeLine"), data.providerCode));
+  if (data.upstreamStatus !== null) detailParts.push(`HTTP ${data.upstreamStatus}`);
+  const detailText = [detailParts.join(" · "), data.providerMessage].filter(Boolean).join(" — ");
+  if (detailText) {
+    fields.append(el("dt", "", ui("errorDetails")), el("dd", "error-detail", detailText));
+  }
+  panel.append(fields);
+
+  if (onRetry) {
+    const retry = el("button", "error-retry", ui("retry"));
+    retry.type = "button";
+    retry.addEventListener("click", onRetry);
+    panel.append(retry);
+  }
+  return panel;
+}
+
+function clearExportError() {
+  const container = $("#export-error");
+  if (!container) return;
+  container.hidden = true;
+  container.replaceChildren();
+}
+
+function showExportError(error) {
+  const container = $("#export-error");
+  if (!container) return;
+  container.replaceChildren(createErrorPanel(error, () => $("#export").click()));
+  container.hidden = false;
+}
+
 function debounce(fn, delay) {
   let timer;
   return (...args) => {
@@ -67,6 +147,7 @@ function applyLocale() {
 }
 
 function resetViews() {
+  clearExportError();
   state.version++;
   state.tablePage = 1;
   state.tableVersion = 0;
@@ -153,28 +234,76 @@ function createTrailerStage(item, loadImmediately) {
   const button = el("button", "play", ui("play"));
   button.type = "button";
 
+  let activeController = null;
+  let activeObjectUrl = null;
+
+  const cleanup = () => {
+    if (activeController) {
+      activeController.abort();
+      activeController = null;
+    }
+    const video = stage.querySelector("video");
+    if (video) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    }
+    if (activeObjectUrl) {
+      URL.revokeObjectURL(activeObjectUrl);
+      activeObjectUrl = null;
+    }
+  };
+
   const reset = () => {
+    cleanup();
     stage.replaceChildren(img, button);
   };
 
-  button.addEventListener("click", () => {
-    const status = el("div", "trailer-status", ui("trailerLoading"));
-    const video = document.createElement("video");
-    video.controls = true;
-    video.autoplay = true;
-    video.playsInline = true;
-    video.preload = "auto";
-    const clearStatus = () => status.remove();
-    video.addEventListener("playing", clearStatus);
-    video.addEventListener("canplay", clearStatus);
-    video.addEventListener("error", () => {
-      stage.replaceChildren(el("div", "trailer-status error", ui("trailerError")));
-    });
-    video.src = item.trailerUrl;
-    stage.replaceChildren(video, status);
-    video.play().catch(() => {});
-  });
+  const showError = (error) => {
+    cleanup();
+    stage.replaceChildren(createErrorPanel(error, startPlayback));
+  };
 
+  const startPlayback = async () => {
+    cleanup();
+    const controller = new AbortController();
+    activeController = controller;
+    const loading = el("div", "trailer-status", ui("trailerLoading"));
+    stage.replaceChildren(loading);
+    try {
+      const response = await fetch(item.trailerUrl, { signal: controller.signal });
+      if (!response.ok) {
+        const failure = await readErrorResponse(response);
+        if (!controller.signal.aborted) showError(failure);
+        return;
+      }
+      const blob = await response.blob();
+      if (controller.signal.aborted) return;
+
+      const objectUrl = URL.createObjectURL(blob);
+      activeObjectUrl = objectUrl;
+      const status = el("div", "trailer-status", ui("trailerLoading"));
+      const video = document.createElement("video");
+      video.controls = true;
+      video.autoplay = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      const clearStatus = () => status.remove();
+      video.addEventListener("playing", clearStatus);
+      video.addEventListener("canplay", clearStatus);
+      video.addEventListener("error", () => {
+        if (!controller.signal.aborted) showError({ code: "TRAILER_PLAYBACK_ERROR" });
+      });
+      video.src = objectUrl;
+      stage.replaceChildren(video, status);
+      video.play().catch(() => {});
+    } catch (failure) {
+      if (failure?.name === "AbortError") return;
+      showError({ code: "CONNECTION_ERROR" });
+    }
+  };
+
+  button.addEventListener("click", startPlayback);
   stage.resetStage = reset;
   reset();
   return stage;
@@ -364,6 +493,7 @@ function bindEvents() {
     const page = state.tablePage;
     button.disabled = true;
     button.textContent = ui("exporting");
+    clearExportError();
     try {
       const params = new URLSearchParams({
         locale: state.locale.code,
@@ -373,7 +503,10 @@ function bindEvents() {
         reviews: String(state.reviews),
       });
       const response = await fetch(`/api/export?${params}`);
-      if (!response.ok) throw new Error("export failed");
+      if (!response.ok) {
+        showExportError(await readErrorResponse(response));
+        return;
+      }
       const blob = await response.blob();
       const disposition = response.headers.get("Content-Disposition") || "";
       const extended = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
@@ -390,8 +523,8 @@ function bindEvents() {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-    } catch (error) {
-      console.error(error);
+    } catch {
+      showExportError({ code: "CONNECTION_ERROR" });
     } finally {
       button.disabled = false;
       button.textContent = ui("export");
