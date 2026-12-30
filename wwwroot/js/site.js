@@ -18,6 +18,8 @@
   galleryRequestId: 0,
 };
 
+const activeStages = new Set();
+
 const $ = (selector) => document.querySelector(selector);
 
 function ui(key) {
@@ -186,8 +188,15 @@ async function loadTablePage() {
   renderTable();
 }
 
+function disposeStages(root) {
+  for (const stage of [...activeStages]) {
+    if (root.contains(stage)) stage.destroyStage?.();
+  }
+}
+
 function renderTable() {
   const body = $("#table-body");
+  disposeStages(body);
   body.replaceChildren();
   for (const item of state.tableItems) {
     body.append(renderTableRow(item));
@@ -259,9 +268,14 @@ function createTrailerStage(item, loadImmediately) {
     stage.replaceChildren(img, button);
   };
 
+  const destroy = () => {
+    cleanup();
+    activeStages.delete(stage);
+  };
+
   const showError = (error) => {
     cleanup();
-    stage.replaceChildren(createErrorPanel(error, startPlayback));
+    stage.replaceChildren(img, createErrorPanel(error, startPlayback));
   };
 
   const startPlayback = async () => {
@@ -269,7 +283,7 @@ function createTrailerStage(item, loadImmediately) {
     const controller = new AbortController();
     activeController = controller;
     const loading = el("div", "trailer-status", ui("trailerLoading"));
-    stage.replaceChildren(loading);
+    stage.replaceChildren(img, loading);
     try {
       const response = await fetch(item.trailerUrl, { signal: controller.signal });
       if (!response.ok) {
@@ -305,6 +319,8 @@ function createTrailerStage(item, loadImmediately) {
 
   button.addEventListener("click", startPlayback);
   stage.resetStage = reset;
+  stage.destroyStage = destroy;
+  activeStages.add(stage);
   reset();
   return stage;
 }
@@ -360,7 +376,9 @@ function toggleDetails(index) {
 
 function renderGalleryReset() {
   const grid = $("#gallery-grid");
-  if (grid) grid.replaceChildren();
+  if (!grid) return;
+  disposeStages(grid);
+  grid.replaceChildren();
 }
 
 function renderGalleryAppend(items) {

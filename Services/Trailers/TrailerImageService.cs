@@ -13,18 +13,18 @@ namespace MovieStoreShowcaseSharp.Services.Trailers;
 
 public sealed class TrailerImageSet : IDisposable
 {
-    public static TrailerImageSet Empty => new(Array.Empty<SKImage>());
+    public static TrailerImageSet Empty => new(Array.Empty<SKImage?>());
 
-    public TrailerImageSet(IReadOnlyList<SKImage> images)
+    public TrailerImageSet(IReadOnlyList<SKImage?> images)
     {
         Images = images;
     }
 
-    public IReadOnlyList<SKImage> Images { get; }
+    public IReadOnlyList<SKImage?> Images { get; }
 
     public void Dispose()
     {
-        foreach (var image in Images) image.Dispose();
+        foreach (var image in Images) image?.Dispose();
     }
 }
 
@@ -99,22 +99,38 @@ public sealed class TrailerImageService : IDisposable
 
     public string BackendKey { get; }
 
-    public async Task<TrailerImageSet> GetImagesAsync(TrailerPlan plan, CancellationToken cancellationToken = default)
+    public async Task<TrailerImageSet> GetImagesAsync(TrailerPlan plan, bool includeUnused = true, CancellationToken cancellationToken = default)
     {
         if (!IsEnabled || plan.Images.Count == 0)
             return TrailerImageSet.Empty;
 
+        var needed = new bool[plan.Images.Count];
+        if (includeUnused)
+        {
+            Array.Fill(needed, true);
+        }
+        else
+        {
+            foreach (var scene in plan.Scenes)
+            {
+                if (scene.ImageIndex >= 0 && scene.ImageIndex < needed.Length)
+                    needed[scene.ImageIndex] = true;
+            }
+        }
+
         var paths = plan.Images.Select(ImageCachePath).ToArray();
         try
         {
-            await Task.WhenAll(plan.Images.Select((spec, i) => EnsureImageAsync(spec, paths[i], cancellationToken)));
+            await Task.WhenAll(plan.Images.Select((spec, i) =>
+                needed[i] ? EnsureImageAsync(spec, paths[i], cancellationToken) : Task.CompletedTask));
 
-            var images = new List<SKImage>(paths.Length);
+            var images = new SKImage?[paths.Length];
             try
             {
-                foreach (var path in paths)
+                for (var i = 0; i < paths.Length; i++)
                 {
-                    var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
+                    if (!needed[i]) continue;
+                    var bytes = await File.ReadAllBytesAsync(paths[i], cancellationToken);
                     var image = SKImage.FromEncodedData(bytes)
                         ?? throw new InvalidOperationException("Generated trailer image could not be decoded.");
                     if (image.Width <= 0 || image.Height <= 0)
@@ -122,12 +138,12 @@ public sealed class TrailerImageService : IDisposable
                         image.Dispose();
                         throw new InvalidOperationException("Generated trailer image has invalid dimensions.");
                     }
-                    images.Add(image);
+                    images[i] = image;
                 }
             }
             catch
             {
-                foreach (var image in images) image.Dispose();
+                foreach (var image in images) image?.Dispose();
                 throw;
             }
 

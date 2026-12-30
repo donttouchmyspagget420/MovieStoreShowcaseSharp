@@ -162,11 +162,11 @@ tbody tr.data-row:hover {
   display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: 16 / 9;
   background: #000;
 }
 
 .stage .frame {
-  aspect-ratio: 16 / 9;
   object-fit: cover;
 }
 

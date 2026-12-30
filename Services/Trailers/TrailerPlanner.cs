@@ -83,6 +83,7 @@ public static class TrailerPlanner
     };
 
     private const ulong ImageStream = 0x494D_4745UL;
+    private const int ImageCandidateCount = 6;
 
     private static readonly string[] CinematicStyles =
     {
@@ -91,8 +92,76 @@ public static class TrailerPlanner
         "golden-hour glow, atmospheric haze, shallow depth of field, cinematic film still",
         "bold graphic composition, dramatic backlight, saturated color, epic scale",
         "muted painterly palette, soft diffused light, realistic textures, cinematic film still",
-        "high-contrast chiaroscuro, dramatic rim light, sweeping composition, 35mm film grain"
+        "high-contrast chiaroscuro, dramatic rim light, sweeping composition, 35mm film grain",
+        "dramatic teal-and-orange palette, crisp cinematic lighting, epic composition, 35mm film still",
+        "moody atmospheric lighting, subtle film grain, deep perspective, theatrical key art",
+        "vibrant saturated colors, dramatic cloud formations, wide-angle cinematic composition",
+        "soft volumetric fog, luminous highlights, rich shadows, cinematic concept art still"
     };
+
+    private static readonly Dictionary<SceneType, string[]> PromptVariants = new()
+    {
+        [SceneType.Mountains] = new[]
+        {
+            "a sweeping mountain range at golden hour with layered peaks fading into mist and a lone silhouette on a ridge",
+            "jagged snow-capped peaks under a burning sunset sky with a winding valley road and drifting clouds",
+            "a remote alpine lake mirroring towering granite cliffs and a storm-lit horizon",
+            "mist-covered highlands with dramatic cliffs, waterfalls, and a distant eagle silhouette"
+        },
+        [SceneType.Ocean] = new[]
+        {
+            "a vast dramatic ocean with towering waves, a distant island silhouette, and storm light breaking across the water",
+            "a turquoise sea crashing against dark cliffs beneath dramatic clouds and a low golden sun",
+            "a moonlit ocean with rolling swells, sea spray, and the faint glow of a distant lighthouse",
+            "a calm tropical shoreline at dawn with glassy water, palm silhouettes, and pastel storm clouds"
+        },
+        [SceneType.City] = new[]
+        {
+            "a rain-slick neon metropolis at night with a towering skyline, glowing windows, and reflections across wet streets",
+            "a sprawling cyberpunk skyline at dusk with elevated trains, holographic signs, and deep blue shadows",
+            "a dense old-town avenue at night with glowing shop signs, wet cobblestones, and steam rising from vents",
+            "a futuristic megacity seen from above with glowing towers piercing a sea of clouds at twilight"
+        },
+        [SceneType.Forest] = new[]
+        {
+            "an ancient misty forest with towering pines, shafts of light between the trees, and drifting fireflies",
+            "a moss-covered woodland with gnarled roots, a narrow stream, and soft emerald light filtering through the canopy",
+            "a dark pine forest under a pale moon with fog curling between the trunks and a distant campfire glow",
+            "a sunlit autumn forest with golden leaves, a winding dirt path, and shafts of warm light"
+        },
+        [SceneType.Space] = new[]
+        {
+            "a vast alien cosmos with a glowing ringed planet, luminous nebula clouds, and distant stars",
+            "a colossal space station orbiting a blue gas giant with asteroid fields and a bright star flare",
+            "a lone spacecraft drifting through a crimson nebula toward a distant binary star system",
+            "a surreal alien landscape under three moons with crystalline formations and a swirling galaxy overhead"
+        },
+        [SceneType.Rain] = new[]
+        {
+            "a film-noir city street in heavy rain with neon reflections on wet asphalt and a moody solitary silhouette",
+            "a rain-soaked alley at night with glowing vending machines, dripping fire escapes, and deep shadows",
+            "a stormy harbor promenade with rain streaks, blurred streetlamps, and a distant bridge silhouette",
+            "a wet neon crosswalk at night with umbrellas, headlights, and reflections shimmering across the street"
+        },
+        [SceneType.Desert] = new[]
+        {
+            "endless desert dunes and towering red-rock buttes beneath a dramatic twilight sky",
+            "a sun-scorched canyon with layered sandstone cliffs, a winding riverbed, and heat haze on the horizon",
+            "a moonlit desert with rippled sand dunes, ancient ruins, and a brilliant field of stars",
+            "a dusty desert highway cutting through mesas toward a thunderstorm on the horizon"
+        },
+        [SceneType.Aurora] = new[]
+        {
+            "a polar night landscape with vivid aurora ribbons above snowy peaks and dark pine silhouettes",
+            "a frozen fjord reflecting green and violet aurora curtains beneath a star-filled sky",
+            "a lone cabin in a snowy valley under dancing northern lights and drifting snow",
+            "a dramatic Arctic coastline with icebergs, aurora glow on the horizon, and cold blue shadows"
+        }
+    };
+
+    private readonly record struct CandidateImage(TrailerImageSpec Spec, Palette Palette);
+
+    private sealed record ImagePlan(List<TrailerImageSpec> Images, List<CandidateImage> Candidates, int[] Selected);
 
     public static TrailerPlan Create(MovieCore core, ulong trailerSeed)
     {
@@ -133,19 +202,14 @@ public static class TrailerPlanner
         plan.ActorsLayout = rng.NextInt(2);
         plan.ReleaseStyle = rng.NextInt(2);
 
-        var sceneTypes = Enum.GetValues<SceneType>();
-        for (var i = sceneTypes.Length - 1; i > 0; i--)
-        {
-            var j = rng.NextInt(i + 1);
-            (sceneTypes[i], sceneTypes[j]) = (sceneTypes[j], sceneTypes[i]);
-        }
+        var sceneCount = rng.NextDouble() < 0.35 ? 4 : 3;
+        var imagePlan = BuildImagePlan(core, trailerSeed, sceneCount);
+        plan.Images.AddRange(imagePlan.Images);
 
-        var sceneCount = rng.NextDouble() < 0.72 ? 3 : 2;
         var lastBoundary = Math.Max(2.6, plan.TitleStart - 0.35);
         var boundaries = new List<double>();
-        if (sceneCount == 3)
-            boundaries.Add(RoundToFrame(1.55 + rng.NextDouble() * 0.45));
-        boundaries.Add(lastBoundary);
+        for (var i = 1; i < sceneCount; i++)
+            boundaries.Add(RoundToFrame(lastBoundary * i / (sceneCount - 1)));
 
         var transitions = new List<TransitionPlan>();
         foreach (var boundary in boundaries)
@@ -153,7 +217,7 @@ public static class TrailerPlanner
             transitions.Add(new TransitionPlan
             {
                 Time = boundary,
-                Duration = 0.45 + rng.NextDouble() * 0.25,
+                Duration = 0.34 + rng.NextDouble() * 0.20,
                 Type = rng.NextInt(5),
                 Direction = rng.NextInt(2)
             });
@@ -171,7 +235,13 @@ public static class TrailerPlanner
         ends[sceneCount - 1] = plan.Duration;
 
         for (var i = 0; i < sceneCount; i++)
-            plan.Scenes.Add(CreateScene(sceneTypes[i], starts[i], ends[i], rng));
+        {
+            var candidateIndex = imagePlan.Selected[i];
+            var candidate = imagePlan.Candidates[candidateIndex];
+            var scene = CreateScene(candidate.Spec.Scene, candidate.Palette, starts[i], ends[i], rng);
+            scene.ImageIndex = candidateIndex;
+            plan.Scenes.Add(scene);
+        }
 
         var finalPalette = plan.Scenes[^1].Palette;
         if (rng.NextDouble() < 0.6)
@@ -195,57 +265,59 @@ public static class TrailerPlanner
             NoiseSeed = rng.NextUInt64()
         };
 
-        BuildImagePlan(plan, core, trailerSeed);
         return plan;
     }
 
-    private static void BuildImagePlan(TrailerPlan plan, MovieCore core, ulong trailerSeed)
+    private static ImagePlan BuildImagePlan(MovieCore core, ulong trailerSeed, int sceneCount)
     {
         var rng = new DeterministicRandom(SeedMix.Mix(trailerSeed, ImageStream));
-        var sceneCount = plan.Scenes.Count;
-        for (var i = 0; i < sceneCount; i++)
+        var types = Enum.GetValues<SceneType>();
+        for (var i = types.Length - 1; i > 0; i--)
         {
-            var scene = plan.Scenes[i];
-            var seed = (int)(SeedMix.Mix(trailerSeed, ImageStream + (ulong)i + 1) & 0x7FFF_FFFFUL);
+            var j = rng.NextInt(i + 1);
+            (types[i], types[j]) = (types[j], types[i]);
+        }
+
+        var count = Math.Min(ImageCandidateCount, types.Length);
+        var candidates = new List<CandidateImage>(count);
+        var images = new List<TrailerImageSpec>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var type = types[i];
+            var palettes = Palettes[type];
+            var palette = palettes[rng.NextInt(palettes.Length)];
             var style = CinematicStyles[rng.NextInt(CinematicStyles.Length)];
-            plan.Images.Add(new TrailerImageSpec
+            var seed = (int)(SeedMix.Mix(trailerSeed, ImageStream + (ulong)i + 1) & 0x7FFF_FFFFUL);
+            var spec = new TrailerImageSpec
             {
                 Index = i,
                 Seed = seed,
-                Scene = scene.Type,
-                SceneKey = scene.Type.ToString(),
-                Prompt = BuildImagePrompt(core, scene.Type, style),
-                Grade = BuildGrade(rng, scene.Palette)
-            });
+                Scene = type,
+                SceneKey = type.ToString(),
+                Prompt = BuildImagePrompt(core, type, style, rng),
+                Grade = BuildGrade(rng, palette)
+            };
+            candidates.Add(new CandidateImage(spec, palette));
+            images.Add(spec);
         }
 
-        var order = new int[sceneCount];
-        for (var i = 0; i < sceneCount; i++) order[i] = i;
-        for (var i = sceneCount - 1; i > 0; i--)
+        var order = new int[count];
+        for (var i = 0; i < count; i++) order[i] = i;
+        for (var i = count - 1; i > 0; i--)
         {
             var j = rng.NextInt(i + 1);
             (order[i], order[j]) = (order[j], order[i]);
         }
-        for (var i = 0; i < sceneCount; i++)
-            plan.Scenes[i].ImageIndex = order[i];
+        var selected = order.Take(Math.Min(sceneCount, count)).ToArray();
+        return new ImagePlan(images, candidates, selected);
     }
 
-    private static string BuildImagePrompt(MovieCore core, SceneType sceneType, string style)
+    private static string BuildImagePrompt(MovieCore core, SceneType sceneType, string style, DeterministicRandom rng)
     {
         var format = core.Kind == "series" ? "serialized television series" : "feature film";
         var genre = string.IsNullOrWhiteSpace(core.Genre) ? "cinematic" : core.Genre;
-        var scene = sceneType switch
-        {
-            SceneType.Mountains => "a sweeping mountain range at golden hour with layered peaks fading into mist and a lone silhouette on a ridge",
-            SceneType.Ocean => "a vast dramatic ocean with towering waves, a distant island silhouette, and storm light breaking across the water",
-            SceneType.City => "a rain-slick neon metropolis at night with a towering skyline, glowing windows, and reflections across wet streets",
-            SceneType.Forest => "an ancient misty forest with towering pines, shafts of light between the trees, and drifting fireflies",
-            SceneType.Space => "a vast alien cosmos with a glowing ringed planet, luminous nebula clouds, and distant stars",
-            SceneType.Rain => "a film-noir city street in heavy rain with neon reflections on wet asphalt and a moody solitary silhouette",
-            SceneType.Desert => "endless desert dunes and towering red-rock buttes beneath a dramatic twilight sky",
-            SceneType.Aurora => "a polar night landscape with vivid aurora ribbons above snowy peaks and dark pine silhouettes",
-            _ => "a dramatic cinematic landscape"
-        };
+        var variants = PromptVariants[sceneType];
+        var scene = variants[rng.NextInt(variants.Length)];
 
         return $"Cinematic widescreen still for a {genre} {format} ({core.Year}). {char.ToUpperInvariant(scene[0])}{scene[1..]}. {char.ToUpperInvariant(style[0])}{style[1..]}. Epic theatrical key art, atmospheric lighting, rich color, highly detailed. No text, no title, no letters, no captions, no logos, no watermark, no border.";
     }
@@ -254,7 +326,7 @@ public static class TrailerPlanner
     {
         var strength = 0.78 + rng.NextDouble() * 0.44;
         var grade = new ImageGradePlan();
-        switch (rng.NextInt(7))
+        switch (rng.NextInt(10))
         {
             case 0:
                 grade.Saturation = F(0.98 + 0.16 * strength);
@@ -310,6 +382,35 @@ public static class TrailerPlanner
                 grade.TintColor = rng.Chance(0.5) ? C(0xFF4FD8) : C(0x4FE3FF);
                 grade.TintAlpha = Byte(6 + 7 * strength);
                 break;
+            case 6:
+                grade.Saturation = F(0.55 + 0.16 * strength);
+                grade.Contrast = F(1.02 + 0.08 * strength);
+                grade.Brightness = F(0.01 + 0.025 * strength);
+                grade.RedScale = F(1.1 + 0.06 * strength);
+                grade.GreenScale = F(1.0 + 0.04 * strength);
+                grade.BlueScale = F(0.78 + 0.06 * strength);
+                grade.TintColor = C(0xD9A066);
+                grade.TintAlpha = Byte(8 + 8 * strength);
+                break;
+            case 7:
+                grade.Saturation = F(0.72 + 0.16 * strength);
+                grade.Contrast = F(1.08 + 0.07 * strength);
+                grade.Brightness = F(-0.02 + 0.02 * strength);
+                grade.RedScale = F(0.88 + 0.05 * strength);
+                grade.BlueScale = F(1.12 + 0.08 * strength);
+                grade.TintColor = C(0x7FA8FF);
+                grade.TintAlpha = Byte(8 + 10 * strength);
+                break;
+            case 8:
+                grade.Saturation = F(1.15 + 0.18 * strength);
+                grade.Contrast = F(1.08 + 0.06 * strength);
+                grade.Brightness = F(-0.005 + 0.02 * strength);
+                grade.RedScale = F(1.04 + 0.05 * strength);
+                grade.GreenScale = F(1.02 + 0.04 * strength);
+                grade.BlueScale = F(1.02 + 0.06 * strength);
+                grade.TintColor = rng.Chance(0.5) ? C(0xFF7A59) : C(0x59C8FF);
+                grade.TintAlpha = Byte(6 + 8 * strength);
+                break;
             default:
                 grade.Saturation = F(0.7 + 0.15 * strength);
                 grade.Contrast = F(0.98 + 0.07 * strength);
@@ -343,10 +444,8 @@ public static class TrailerPlanner
     private static double RoundToFrame(double seconds) =>
         Math.Round(seconds * TrailerPlan.Fps) / TrailerPlan.Fps;
 
-    private static ScenePlan CreateScene(SceneType type, double start, double end, DeterministicRandom rng)
+    private static ScenePlan CreateScene(SceneType type, Palette palette, double start, double end, DeterministicRandom rng)
     {
-        var palettes = Palettes[type];
-        var palette = palettes[rng.NextInt(palettes.Length)];
         var zoomIn = rng.NextDouble() < 0.5;
         var zoomLow = 1.04 + rng.NextDouble() * 0.02;
         var zoomHigh = 1.09 + rng.NextDouble() * 0.03;
