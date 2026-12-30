@@ -11,6 +11,7 @@ namespace MovieStoreShowcaseSharp.Services.Trailers;
 public sealed class TrailerService
 {
     private readonly MovieGenerator _movies;
+    private readonly TrailerImageService _images;
     private readonly string _fontsDirectory;
     private readonly string _cacheDirectory;
     private readonly string _ffmpegPath;
@@ -19,9 +20,10 @@ public sealed class TrailerService
     private readonly ConcurrentDictionary<string, Lazy<Task<string>>> _jobs = new();
     private readonly SemaphoreSlim _encodeSlots;
 
-    public TrailerService(MovieGenerator movies, IHostEnvironment environment, IConfiguration configuration, ILogger<TrailerService> logger)
+    public TrailerService(MovieGenerator movies, TrailerImageService images, IHostEnvironment environment, IConfiguration configuration, ILogger<TrailerService> logger)
     {
         _movies = movies;
+        _images = images;
         _logger = logger;
         var fontsRelative = configuration["TrailerFontsPath"] ?? "Assets/fonts";
         _fontsDirectory = Path.GetFullPath(Path.Combine(environment.ContentRootPath, fontsRelative));
@@ -96,7 +98,11 @@ public sealed class TrailerService
     {
         index = Math.Max(1, index);
         if (at.HasValue)
-            return RenderFrameJpeg(GetPlan(locale, seed, index), at.Value);
+        {
+            var currentPlan = GetPlan(locale, seed, index);
+            using var currentImages = await _images.GetImagesAsync(currentPlan);
+            return RenderFrameJpeg(currentPlan, at.Value, currentImages.Images);
+        }
 
         var key = CacheKey(locale, seed, index);
         var path = Path.Combine(_cacheDirectory, $"{key}.frame.jpg");
@@ -112,7 +118,8 @@ public sealed class TrailerService
 
             Directory.CreateDirectory(_cacheDirectory);
             var plan = GetPlan(locale, seed, index);
-            var bytes = RenderFrameJpeg(plan, plan.FrameTime);
+            using var images = await _images.GetImagesAsync(plan);
+            var bytes = RenderFrameJpeg(plan, plan.FrameTime, images.Images);
             var temp = $"{path}.{Guid.NewGuid():N}.tmp";
             await File.WriteAllBytesAsync(temp, bytes);
             File.Move(temp, path, true);
@@ -152,13 +159,14 @@ public sealed class TrailerService
 
     private async Task<string> EncodeAsync(LocaleData locale, ulong seed, int index, string key, string finalPath)
     {
+        var plan = GetPlan(locale, seed, index);
+        using var images = await _images.GetImagesAsync(plan);
         await _encodeSlots.WaitAsync();
         try
         {
             if (File.Exists(finalPath)) return finalPath;
 
             Directory.CreateDirectory(_cacheDirectory);
-            var plan = GetPlan(locale, seed, index);
             var wavPath = Path.Combine(_cacheDirectory, $"{key}.{Guid.NewGuid():N}.wav.tmp");
             var tempOutput = Path.Combine(_cacheDirectory, $"{key}.{Guid.NewGuid():N}.tmp.mp4");
             try
@@ -205,7 +213,7 @@ public sealed class TrailerService
                     for (var i = 0; i < workerCount; i++)
                     {
                         slots[i] = new byte[frameBytes];
-                        workers[i] = new RenderWorker(plan, _fontsDirectory);
+                        workers[i] = new RenderWorker(plan, _fontsDirectory, images.Images);
                     }
                     try
                     {
@@ -263,11 +271,11 @@ public sealed class TrailerService
         }
     }
 
-    private byte[] RenderFrameJpeg(TrailerPlan plan, double at)
+    private byte[] RenderFrameJpeg(TrailerPlan plan, double at, IReadOnlyList<SKImage>? images)
     {
         var time = Math.Clamp(at, 0, Math.Max(0, plan.Duration - 1.0 / TrailerPlan.Fps));
         var frameIndex = (int)Math.Clamp(Math.Round(time * TrailerPlan.Fps), 0, plan.FrameCount - 1);
-        using var renderer = new TrailerRenderer(plan, _fontsDirectory);
+        using var renderer = new TrailerRenderer(plan, _fontsDirectory, images);
         using var bitmap = new SKBitmap(new SKImageInfo(TrailerPlan.Width, TrailerPlan.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
         using var canvas = new SKCanvas(bitmap);
         renderer.RenderFrame(canvas, frameIndex);
@@ -280,7 +288,7 @@ public sealed class TrailerService
     {
         var core = _movies.GetCore(locale, seed, index);
         var trailerSeed = _movies.GetTrailerSeed(core);
-        return $"v4-{trailerSeed:x16}";
+        return $"v5-{_images.BackendKey}-{trailerSeed:x16}";
     }
 
     private sealed class RenderWorker : IDisposable
@@ -289,9 +297,9 @@ public sealed class TrailerService
         private readonly SKBitmap _bitmap;
         private readonly SKCanvas _canvas;
 
-        public RenderWorker(TrailerPlan plan, string fontsDirectory)
+        public RenderWorker(TrailerPlan plan, string fontsDirectory, IReadOnlyList<SKImage>? images)
         {
-            _renderer = new TrailerRenderer(plan, fontsDirectory);
+            _renderer = new TrailerRenderer(plan, fontsDirectory, images);
             _bitmap = new SKBitmap(new SKImageInfo(TrailerPlan.Width, TrailerPlan.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
             _canvas = new SKCanvas(_bitmap);
         }

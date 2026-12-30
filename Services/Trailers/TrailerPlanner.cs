@@ -82,6 +82,18 @@ public static class TrailerPlanner
         new[] { 0, 6, 5, 4 }
     };
 
+    private const ulong ImageStream = 0x494D_4745UL;
+
+    private static readonly string[] CinematicStyles =
+    {
+        "volumetric rays, anamorphic lens flare, rich contrast, 35mm film grain",
+        "low-key lighting, deep shadows, cool highlights, 35mm film grain",
+        "golden-hour glow, atmospheric haze, shallow depth of field, cinematic film still",
+        "bold graphic composition, dramatic backlight, saturated color, epic scale",
+        "muted painterly palette, soft diffused light, realistic textures, cinematic film still",
+        "high-contrast chiaroscuro, dramatic rim light, sweeping composition, 35mm film grain"
+    };
+
     public static TrailerPlan Create(MovieCore core, ulong trailerSeed)
     {
         var rng = new DeterministicRandom(trailerSeed);
@@ -91,6 +103,9 @@ public static class TrailerPlanner
             Title = core.Title,
             Actors = new List<string>(core.Actors),
             Kind = core.Kind,
+            Genre = core.Genre,
+            Year = core.Year,
+            LocaleCode = core.Locale.Code,
             StarringLabel = core.Locale.Trailer.Starring
         };
 
@@ -180,8 +195,150 @@ public static class TrailerPlanner
             NoiseSeed = rng.NextUInt64()
         };
 
+        BuildImagePlan(plan, core, trailerSeed);
         return plan;
     }
+
+    private static void BuildImagePlan(TrailerPlan plan, MovieCore core, ulong trailerSeed)
+    {
+        var rng = new DeterministicRandom(SeedMix.Mix(trailerSeed, ImageStream));
+        var sceneCount = plan.Scenes.Count;
+        for (var i = 0; i < sceneCount; i++)
+        {
+            var scene = plan.Scenes[i];
+            var seed = (int)(SeedMix.Mix(trailerSeed, ImageStream + (ulong)i + 1) & 0x7FFF_FFFFUL);
+            var style = CinematicStyles[rng.NextInt(CinematicStyles.Length)];
+            plan.Images.Add(new TrailerImageSpec
+            {
+                Index = i,
+                Seed = seed,
+                Scene = scene.Type,
+                SceneKey = scene.Type.ToString(),
+                Prompt = BuildImagePrompt(core, scene.Type, style),
+                Grade = BuildGrade(rng, scene.Palette)
+            });
+        }
+
+        var order = new int[sceneCount];
+        for (var i = 0; i < sceneCount; i++) order[i] = i;
+        for (var i = sceneCount - 1; i > 0; i--)
+        {
+            var j = rng.NextInt(i + 1);
+            (order[i], order[j]) = (order[j], order[i]);
+        }
+        for (var i = 0; i < sceneCount; i++)
+            plan.Scenes[i].ImageIndex = order[i];
+    }
+
+    private static string BuildImagePrompt(MovieCore core, SceneType sceneType, string style)
+    {
+        var format = core.Kind == "series" ? "serialized television series" : "feature film";
+        var genre = string.IsNullOrWhiteSpace(core.Genre) ? "cinematic" : core.Genre;
+        var scene = sceneType switch
+        {
+            SceneType.Mountains => "a sweeping mountain range at golden hour with layered peaks fading into mist and a lone silhouette on a ridge",
+            SceneType.Ocean => "a vast dramatic ocean with towering waves, a distant island silhouette, and storm light breaking across the water",
+            SceneType.City => "a rain-slick neon metropolis at night with a towering skyline, glowing windows, and reflections across wet streets",
+            SceneType.Forest => "an ancient misty forest with towering pines, shafts of light between the trees, and drifting fireflies",
+            SceneType.Space => "a vast alien cosmos with a glowing ringed planet, luminous nebula clouds, and distant stars",
+            SceneType.Rain => "a film-noir city street in heavy rain with neon reflections on wet asphalt and a moody solitary silhouette",
+            SceneType.Desert => "endless desert dunes and towering red-rock buttes beneath a dramatic twilight sky",
+            SceneType.Aurora => "a polar night landscape with vivid aurora ribbons above snowy peaks and dark pine silhouettes",
+            _ => "a dramatic cinematic landscape"
+        };
+
+        return $"Cinematic widescreen still for a {genre} {format} ({core.Year}). {char.ToUpperInvariant(scene[0])}{scene[1..]}. {char.ToUpperInvariant(style[0])}{style[1..]}. Epic theatrical key art, atmospheric lighting, rich color, highly detailed. No text, no title, no letters, no captions, no logos, no watermark, no border.";
+    }
+
+    private static ImageGradePlan BuildGrade(DeterministicRandom rng, Palette palette)
+    {
+        var strength = 0.78 + rng.NextDouble() * 0.44;
+        var grade = new ImageGradePlan();
+        switch (rng.NextInt(7))
+        {
+            case 0:
+                grade.Saturation = F(0.98 + 0.16 * strength);
+                grade.Contrast = F(1.04 + 0.06 * strength);
+                grade.Brightness = F(-0.01 + 0.025 * strength);
+                grade.RedScale = F(1.03 + 0.04 * strength);
+                grade.BlueScale = F(0.96 + 0.04 * strength);
+                grade.TintColor = C(0xFF8A4C);
+                grade.TintAlpha = Byte(4 + 6 * strength);
+                break;
+            case 1:
+                grade.Saturation = F(0.98 + 0.11 * strength);
+                grade.Contrast = F(1.02 + 0.06 * strength);
+                grade.Brightness = F(0.012 + 0.028 * strength);
+                grade.RedScale = F(1.05 + 0.06 * strength);
+                grade.GreenScale = F(1.0 + 0.03 * strength);
+                grade.BlueScale = F(0.9 + 0.06 * strength);
+                grade.TintColor = C(0xFFB45A);
+                grade.TintAlpha = Byte(5 + 8 * strength);
+                break;
+            case 2:
+                grade.Saturation = F(0.78 + 0.14 * strength);
+                grade.Contrast = F(1.05 + 0.07 * strength);
+                grade.Brightness = F(-0.015 + 0.025 * strength);
+                grade.RedScale = F(0.9 + 0.06 * strength);
+                grade.BlueScale = F(1.05 + 0.07 * strength);
+                grade.TintColor = C(0x4C8CFF);
+                grade.TintAlpha = Byte(6 + 8 * strength);
+                break;
+            case 3:
+                grade.Saturation = F(0.14 + 0.2 * strength);
+                grade.Contrast = F(1.12 + 0.09 * strength);
+                grade.Brightness = F(-0.02 + 0.025 * strength);
+                grade.TintColor = rng.Chance(0.5) ? C(0xDCE6FF) : C(0xFFE1C4);
+                grade.TintAlpha = Byte(5 + 7 * strength);
+                break;
+            case 4:
+                grade.Saturation = F(0.66 + 0.18 * strength);
+                grade.Contrast = F(0.93 + 0.08 * strength);
+                grade.Brightness = F(0.012 + 0.026 * strength);
+                grade.RedScale = F(1.06 + 0.06 * strength);
+                grade.GreenScale = F(1.0 + 0.04 * strength);
+                grade.BlueScale = F(0.82 + 0.07 * strength);
+                grade.TintColor = C(0xF2C079);
+                grade.TintAlpha = Byte(8 + 9 * strength);
+                break;
+            case 5:
+                grade.Saturation = F(1.08 + 0.16 * strength);
+                grade.Contrast = F(1.07 + 0.07 * strength);
+                grade.Brightness = F(-0.012 + 0.022 * strength);
+                grade.RedScale = F(1.03 + 0.05 * strength);
+                grade.BlueScale = F(1.05 + 0.08 * strength);
+                grade.TintColor = rng.Chance(0.5) ? C(0xFF4FD8) : C(0x4FE3FF);
+                grade.TintAlpha = Byte(6 + 7 * strength);
+                break;
+            default:
+                grade.Saturation = F(0.7 + 0.15 * strength);
+                grade.Contrast = F(0.98 + 0.07 * strength);
+                grade.Brightness = F(-0.015 + 0.03 * strength);
+                grade.RedScale = F(0.98 + 0.04 * strength);
+                grade.GreenScale = F(0.98 + 0.04 * strength);
+                grade.BlueScale = F(0.98 + 0.04 * strength);
+                grade.TintColor = C(0xC7D3E0);
+                grade.TintAlpha = Byte(3 + 5 * strength);
+                break;
+        }
+
+        grade.OverlayStyle = rng.NextInt(3);
+        if (grade.OverlayStyle != 0)
+        {
+            var accentChoices = new[] { palette.Accent, palette.Sun, palette.Haze, palette.SkyTop };
+            grade.OverlayStart = rng.Pick(accentChoices);
+            grade.OverlayEnd = rng.Pick(accentChoices);
+            grade.OverlayAlpha = Byte(14 + 22 * strength);
+            grade.OverlayX = F(0.12 + rng.NextDouble() * 0.76);
+            grade.OverlayY = F(0.1 + rng.NextDouble() * 0.62);
+            grade.OverlayScale = F(0.52 + rng.NextDouble() * 0.42);
+        }
+        return grade;
+    }
+
+    private static float F(double value) => (float)value;
+
+    private static byte Byte(double value) => (byte)Math.Clamp((int)Math.Round(value), 0, 255);
 
     private static double RoundToFrame(double seconds) =>
         Math.Round(seconds * TrailerPlan.Fps) / TrailerPlan.Fps;

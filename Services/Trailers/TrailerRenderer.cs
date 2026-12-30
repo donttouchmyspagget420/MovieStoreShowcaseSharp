@@ -9,13 +9,15 @@ public sealed class TrailerRenderer : IDisposable
 
     private readonly TrailerPlan _plan;
     private readonly TypefaceSet _fonts;
+    private readonly IReadOnlyList<SKImage>? _images;
     private readonly SKBitmap[] _grain;
     private readonly SKBitmap _vignette;
 
-    public TrailerRenderer(TrailerPlan plan, string fontsDirectory)
+    public TrailerRenderer(TrailerPlan plan, string fontsDirectory, IReadOnlyList<SKImage>? images = null)
     {
         _plan = plan;
         _fonts = new TypefaceSet(fontsDirectory);
+        _images = images;
         _grain = CreateGrain(plan.TrailerSeed);
         _vignette = CreateVignette(plan.VignetteAlpha);
     }
@@ -49,7 +51,7 @@ public sealed class TrailerRenderer : IDisposable
 
         if (active is null)
         {
-            SceneRenderer.Draw(canvas, FindScene(time), time);
+            DrawScene(canvas, FindScene(time), time);
             return;
         }
 
@@ -64,10 +66,10 @@ public sealed class TrailerRenderer : IDisposable
         {
             case 0:
             {
-                SceneRenderer.Draw(canvas, from, time);
+                DrawScene(canvas, from, time);
                 using var layerPaint = new SKPaint { Color = new SKColor(255, 255, 255, (byte)(smooth * 255)) };
                 canvas.SaveLayer(layerPaint);
-                SceneRenderer.Draw(canvas, to, time);
+                DrawScene(canvas, to, time);
                 canvas.Restore();
                 break;
             }
@@ -75,11 +77,11 @@ public sealed class TrailerRenderer : IDisposable
             {
                 canvas.Save();
                 canvas.Translate(-dir * W * smooth, 0);
-                SceneRenderer.Draw(canvas, from, time);
+                DrawScene(canvas, from, time);
                 canvas.Restore();
                 canvas.Save();
                 canvas.Translate(dir * W * (1 - smooth), 0);
-                SceneRenderer.Draw(canvas, to, time);
+                DrawScene(canvas, to, time);
                 canvas.Restore();
                 using var edge = new SKPaint
                 {
@@ -100,7 +102,7 @@ public sealed class TrailerRenderer : IDisposable
                     canvas.Translate(W / 2, H / 2);
                     canvas.Scale(scaleA);
                     canvas.Translate(-W / 2, -H / 2);
-                    SceneRenderer.Draw(canvas, from, time);
+                    DrawScene(canvas, from, time);
                     canvas.Restore();
                     canvas.Restore();
                 }
@@ -112,7 +114,7 @@ public sealed class TrailerRenderer : IDisposable
                     canvas.Translate(W / 2, H / 2);
                     canvas.Scale(scaleB);
                     canvas.Translate(-W / 2, -H / 2);
-                    SceneRenderer.Draw(canvas, to, time);
+                    DrawScene(canvas, to, time);
                     canvas.Restore();
                     canvas.Restore();
                 }
@@ -120,13 +122,13 @@ public sealed class TrailerRenderer : IDisposable
             }
             case 3:
             {
-                SceneRenderer.Draw(canvas, from, time);
+                DrawScene(canvas, from, time);
                 canvas.Save();
                 var rect = dir > 0
                     ? new SKRect(0, 0, W * smooth, H)
                     : new SKRect(W * (1 - smooth), 0, W, H);
                 canvas.ClipRect(rect);
-                SceneRenderer.Draw(canvas, to, time);
+                DrawScene(canvas, to, time);
                 canvas.Restore();
                 using var edge = new SKPaint
                 {
@@ -139,11 +141,11 @@ public sealed class TrailerRenderer : IDisposable
             }
             default:
             {
-                SceneRenderer.Draw(canvas, from, time);
+                DrawScene(canvas, from, time);
                 using (var layerPaint = new SKPaint { Color = new SKColor(255, 255, 255, (byte)(smooth * 255)) })
                 {
                     canvas.SaveLayer(layerPaint);
-                    SceneRenderer.Draw(canvas, to, time);
+                    DrawScene(canvas, to, time);
                     canvas.Restore();
                 }
                 var flash = MathF.Sin(p * MathF.PI);
@@ -161,6 +163,20 @@ public sealed class TrailerRenderer : IDisposable
                 break;
             }
         }
+    }
+
+    private void DrawScene(SKCanvas canvas, ScenePlan scene, double time)
+    {
+        if (_images is { Count: > 0 } &&
+            scene.ImageIndex >= 0 &&
+            scene.ImageIndex < _images.Count &&
+            scene.ImageIndex < _plan.Images.Count)
+        {
+            GeneratedSceneRenderer.Draw(canvas, scene, time, _images[scene.ImageIndex], _plan.Images[scene.ImageIndex].Grade);
+            return;
+        }
+
+        SceneRenderer.Draw(canvas, scene, time);
     }
 
     private ScenePlan FindScene(double time)

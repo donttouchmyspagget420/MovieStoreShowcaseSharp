@@ -10,6 +10,7 @@ if (!string.IsNullOrWhiteSpace(renderPort))
 builder.Services.AddControllersWithViews();
 builder.Services.AddSingleton<LocaleStore>();
 builder.Services.AddSingleton<MovieGenerator>();
+builder.Services.AddSingleton<TrailerImageService>();
 builder.Services.AddSingleton<TrailerService>();
 
 var app = builder.Build();
